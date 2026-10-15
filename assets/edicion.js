@@ -1,44 +1,41 @@
 import { EDICION_PACKS, EDICION_PLANS } from './edicion-plans.js';
 import { newToken, rememberOrder, savedOrders, orderLink } from './edicion-pedidos.js';
 
-// /edicion/: un solo botón. Se paga primero y el material se entrega después en la página privada del pedido.
+// /edicion/: una tarjeta por paquete (1 o 3 videos), cada una con su botón. Se paga primero y el material se entrega después
+// en la página privada del pedido.
 // ?prueba=<código>: pedido de prueba de $10 MXN (el servidor valida el código; sin él se cobra el precio normal).
 const TEST_CODE = new URLSearchParams(location.search).get('prueba');
 const PLAN = TEST_CODE ? { ...EDICION_PLANS.pro, name: 'Pro (prueba)' } : EDICION_PLANS.pro;
 const priceOf = pack => (TEST_CODE ? 10 : pack.price);
-let videos = 1, config = { enabled: false, mercadoPago: false, stripe: true };
+let config = { enabled: false, mercadoPago: false, stripe: true };
 const $ = sel => document.querySelector(sel);
 const money = n => `$${n.toLocaleString('es-MX')} MXN`;
 const setStatus = (text, kind = '') => { const el = $('[data-status]'); el.textContent = text; el.dataset.kind = kind; };
-const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function renderPlan(enabled = config.enabled, mercadoPago = config.mercadoPago) {
-  const pack = EDICION_PACKS[videos], price = priceOf(pack);
-  $('[data-plan-name]').textContent = `Edición ${PLAN.name}`;
-  $('[data-plan-price]').textContent = money(price);
-  $('[data-plan-features]').innerHTML = [...PLAN.features.slice(0, -1), `${PLAN.revisions} rondas de cambios por video`].map(f => `<li>${escapeHtml(f)}</li>`).join('');
-  const single = EDICION_PACKS[1].price;
-  $('[data-packs]').innerHTML = Object.values(EDICION_PACKS).map(p => {
-    const save = p.videos * single - p.price;
-    return `<button type="button" role="radio" aria-checked="${p.videos === videos}" data-videos="${p.videos}">
-      <b>${p.videos === 1 ? '1 video' : `${p.videos} videos`}</b><span>${money(priceOf(p))}</span>
-      <small>${p.videos === 1 ? 'Para probar' : `${money(Math.round(p.price / p.videos))} c/u${save > 0 ? ` · ahorras ${money(save)}` : ''}`}</small></button>`;
-  }).join('');
-  const button = $('[data-start]'), mp = $('[data-start-mp]');
-  button.disabled = !enabled;
-  button.textContent = enabled ? (mercadoPago ? `Pagar con tarjeta · ${money(price)}` : `Empezar · ${money(price)}`) : 'Muy pronto';
-  mp.hidden = !(enabled && mercadoPago); mp.disabled = !(enabled && mercadoPago);
-  mp.textContent = `Pagar con Mercado Pago · ${money(price)}`;
-  const mpOnly = TEST_CODE || (mercadoPago && !config.stripe);                     // México: solo Mercado Pago
-  if (mpOnly) { button.hidden = true; button.disabled = true; mp.textContent = `Pagar · ${money(price)}`; }
-  $('[data-start-note]').textContent = !enabled ? 'Todavía no tomamos pedidos. Vuelve pronto.'
-    : `${mpOnly ? 'Pago seguro con Mercado Pago: tarjeta de crédito o débito, saldo, OXXO o transferencia SPEI.' : mercadoPago ? 'Pago seguro con tarjeta (Stripe) o con Mercado Pago: saldo, tarjetas guardadas u OXXO.' : 'Pago seguro con Stripe.'} Después del pago subes ${videos > 1 ? 'cada video' : 'tu material'} desde tu celular${videos > 1 ? ', cuando quieras' : ''}.`;
+const corto = n => `$${n.toLocaleString('es-MX')}`;
+const mpOnly = () => Boolean(TEST_CODE) || (config.mercadoPago && !config.stripe);   // México: solo Mercado Pago
+
+function renderPlan() {
+  const { enabled } = config;
+  for (const b of document.querySelectorAll('[data-start-videos]')) {
+    const n = Number(b.dataset.startVideos), price = priceOf(EDICION_PACKS[n]);
+    b.disabled = !enabled;
+    b.textContent = !enabled ? 'Muy pronto' : `${n === 1 ? 'Editar mi video' : `Editar ${n} videos`} · ${corto(price)} →`;
+    const precio = document.querySelector(`[data-precio="${n}"]`);
+    if (precio) precio.firstChild.textContent = `${corto(price)} `;
+  }
+  if (TEST_CODE) document.querySelectorAll('[data-promo]').forEach(p => { p.hidden = true; });
+  const desde = money(priceOf(EDICION_PACKS[1]));
+  $('[data-desde]').textContent = desde; $('[data-desde-fin]').textContent = desde;
+  if (!enabled) setStatus('Todavía no tomamos pedidos. Vuelve pronto.');
+  else if (!mpOnly()) $('[data-pay-note]').firstChild.textContent = config.mercadoPago
+    ? 'Pago seguro con tarjeta (Stripe) o con Mercado Pago: saldo, tarjetas guardadas u OXXO.' : 'Pago seguro con tarjeta (Stripe).';
 }
 
 // Solo pedidos pagados (los intentos de pago que no se completaron se quedan ocultos y se reutilizan al reintentar).
 function renderOrders() {
   const orders = savedOrders().filter(o => !o.pending && (!o.packIndex || o.packIndex === 1));
-  $('[data-orders]').hidden = orders.length === 0;
+  $('[data-orders]').hidden = orders.length === 0; $('[data-nav-orders]').hidden = orders.length === 0;
   $('[data-order-list]').innerHTML = orders.map(o => `<li><a class="ed-order-row" href="${orderLink(o.id, o.token)}">
     <span>${(o.videos ?? 1) > 1 ? `Paquete de ${o.videos} videos` : 'Pedido'}</span>
     <small>${new Date(o.createdAt).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small>
@@ -57,8 +54,9 @@ async function checkPending() {
   }
 }
 
-async function start(provider = 'stripe') {
-  const buttons = [$('[data-start]'), $('[data-start-mp]')];
+async function start(videos) {
+  const provider = mpOnly() || config.mercadoPago ? 'mercadopago' : 'stripe';
+  const buttons = [...document.querySelectorAll('[data-start-videos]')];
   buttons.forEach(b => { b.disabled = true; }); setStatus('Abriendo el pago seguro…');
   // La llave del pedido se crea aquí y nunca sale del enlace privado; el mismo id evita cobros duplicados al reintentar.
   const pending = TEST_CODE ? null : savedOrders().find(o => o.pending && (o.videos ?? 1) === videos);   // la prueba siempre es un pedido nuevo
@@ -80,13 +78,16 @@ async function start(provider = 'stripe') {
 const pago = new URLSearchParams(location.search).get('pago');
 if (TEST_CODE) { const b = $('[data-banner]'); b.textContent = 'Modo prueba (solo Mercado Pago): se cobran $10 MXN reales y el pedido pasa por todo el proceso.'; b.dataset.kind = 'warn'; b.hidden = false; }
 if (pago === 'cancelado') { const b = $('[data-banner]'); b.textContent = 'El pago se canceló. Puedes intentarlo de nuevo cuando quieras.'; b.dataset.kind = 'warn'; b.hidden = false; }
-renderPlan(false);
-$('[data-packs]').addEventListener('click', e => { const b = e.target.closest('[data-videos]'); if (b) { videos = Number(b.dataset.videos); renderPlan(); } });
+renderPlan();
 renderOrders();
 checkPending();
-$('[data-start]').addEventListener('click', () => start());
-$('[data-start-mp]').addEventListener('click', () => start('mercadopago'));
+document.querySelectorAll('[data-start-videos]').forEach(b => b.addEventListener('click', () => start(Number(b.dataset.startVideos))));
 try {
   const c = await (await fetch('/api/edicion?config=1', { headers: { accept: 'application/json' } })).json();
-  config = { enabled: Boolean(c.enabled), mercadoPago: Boolean(c.mercadoPago), stripe: c.stripe !== false }; renderPlan();
+  config = { enabled: Boolean(c.enabled), mercadoPago: Boolean(c.mercadoPago), stripe: c.stripe !== false }; setStatus(''); renderPlan();
 } catch { setStatus('No pudimos conectar. Recarga la página.', 'error'); }
+
+// Galería: los estilos que todavía no tienen video se quedan ocultos.
+for (const li of document.querySelectorAll('[data-estilo]')) {
+  fetch(`/edicion/media/estilo-${li.dataset.estilo}.mp4`, { method: 'HEAD' }).then(r => { if (r.ok) li.hidden = false; }).catch(() => {});
+}
