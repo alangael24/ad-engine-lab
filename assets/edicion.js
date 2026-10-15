@@ -98,3 +98,20 @@ try {
 for (const li of document.querySelectorAll('[data-estilo]')) {
   fetch(`/edicion/media/estilo-${li.dataset.estilo}.mp4`, { method: 'HEAD' }).then(r => { if (r.ok) li.hidden = false; }).catch(() => {});
 }
+
+// Oferta relámpago (igual que regalos): cuenta hasta la fecha de data-countdown-end y la franja se oculta al llegar a cero.
+const tira = document.querySelector('.gift-timer-strip');
+const countdownEnd = Date.parse(tira?.dataset.countdownEnd || '');
+const reloj = tira?.querySelector('[role="timer"]');
+if (reloj && Number.isFinite(countdownEnd)) {
+  let intervalo;
+  const actualizar = () => {
+    const quedan = Math.max(0, Math.ceil((countdownEnd - Date.now()) / 1000));
+    if (!quedan) { tira.hidden = true; clearInterval(intervalo); return false; }
+    const h = Math.floor(quedan / 3600), m = Math.floor(quedan / 60) % 60, seg = quedan % 60;
+    reloj.textContent = [h, m, seg].map(v => String(v).padStart(2, '0')).join(':');
+    reloj.setAttribute('aria-label', `${h} horas, ${m} minutos y ${seg} segundos restantes`);
+    tira.hidden = false; return true;
+  };
+  if (actualizar()) intervalo = setInterval(actualizar, 1000);
+}
