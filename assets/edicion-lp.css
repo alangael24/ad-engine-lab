@@ -188,3 +188,4 @@ html{scroll-behavior:smooth}
 .ed-order-row span:first-child{flex:1;font-weight:600;color:#493a42}
 .ed-order-row small{color:#766b70;font-size:13px}
 @media(max-width:700px){.ed-galeria{margin:44px 0 40px}.ed-galeria-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}
+.ed-porque{margin:0 0 56px}

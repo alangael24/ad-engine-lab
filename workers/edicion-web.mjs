@@ -7,7 +7,9 @@ export const EDICION_ASSETS = ['edicion.js', 'edicion.css', 'edicion-lp.css', 'e
 const ASSETS = new Set(EDICION_ASSETS.map(f => `/assets/${f}`));
 // Página de inicio y página privada del pedido.
 const PAGES = { '/edicion': '/edicion/', '/edicion/': '/edicion/', '/edicion/index.html': '/edicion/',
-  '/edicion/p': '/edicion/p/', '/edicion/p/': '/edicion/p/', '/edicion/p/index.html': '/edicion/p/' };
+  '/edicion/p': '/edicion/p/', '/edicion/p/': '/edicion/p/', '/edicion/p/index.html': '/edicion/p/',
+  // Página del anuncio "de esto a esto" (mismo pago y contenido real que la portada).
+  '/edicion/crecer': '/edicion/crecer/', '/edicion/crecer/': '/edicion/crecer/', '/edicion/crecer/index.html': '/edicion/crecer/' };
 
 export default {
   async fetch(request, env, ctx) {
