@@ -9,6 +9,7 @@ import { EDICION_PLANS, MAX_INSTRUCTIONS, MAX_NAMES, MAX_PARTS, MAX_REVISION_REQ
 // Pedido sin cuenta: se paga primero y todo lo demás pasa en /edicion/p/?o=<pedido>#t=<llave>.
 // La llave (32 bytes en base64url) solo vive en el navegador y en el enlace; la base guarda su sha256.
 export const MATERIAL_BUCKET = 'edicion-material';
+export const TEST_PRICE_MXN = 10;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const KINDS = new Set(['source', 'reference']);
 export const partPath = (orderId, kind, index) => `${orderId}/${kind}/${String(index).padStart(3, '0')}`;
@@ -98,8 +99,11 @@ export async function postGuest(context, body, { enabled, stripeClient, reconcil
 
   if (body.action === 'start') {
     if (!enabled) throw new ApiError('EDICION_DISABLED');
-    const plan = EDICION_PLANS[body.plan];
-    if (!plan) throw new ApiError('EDICION_INVALID');
+    const base = EDICION_PLANS[body.plan];
+    if (!base) throw new ApiError('EDICION_INVALID');
+    // Pedido de prueba con cobro real mínimo ($10 MXN): solo con Mercado Pago y el código secreto del Worker.
+    const test = body.provider === 'mercadopago' && String(context.env.EDICION_TEST_CODE || '').length >= 16 && body.testCode === context.env.EDICION_TEST_CODE;
+    const plan = test ? { ...base, price: TEST_PRICE_MXN, name: `${base.name} (prueba)` } : base;
     const order = await call('create', { plan: plan.code, amountMxn: plan.price });
     if (order.status !== 'awaiting_payment') return json({ order }, 200);
     const appUrl = String(context.env.APP_URL || 'https://creativerushai.com').replace(/\/$/, '');

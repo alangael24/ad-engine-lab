@@ -17,7 +17,7 @@ const revisions = new URL('../supabase/migrations/20261014040000_edicion_revisio
 const pagoPrimero = new URL('../supabase/migrations/20261014050000_edicion_pago_primero.sql', import.meta.url);
 const env = { SUPABASE_URL: 'http://supabase.test', SUPABASE_SERVICE_ROLE_KEY: 'test-server-key', EDICION_ENABLED: 'true',
   STRIPE_SECRET_KEY: 'sk_test_only', STRIPE_WEBHOOK_SECRET: 'whsec_test_only', APP_URL: 'https://app.test',
-  EDICION_WORKER_TOKEN: 'local-edicion-worker-secret-not-a-real-key-123', MP_ACCESS_TOKEN: 'TEST-mp-token-only' };
+  EDICION_WORKER_TOKEN: 'local-edicion-worker-secret-not-a-real-key-123', MP_ACCESS_TOKEN: 'TEST-mp-token-only', EDICION_TEST_CODE: 'codigo-de-prueba-0123456789' };
 let db, stub, originalFetch, stripeCalls;
 const stripeSessions = new Map();
 const mpCalls = [], mpPayments = [];
@@ -435,4 +435,20 @@ test('Mercado Pago: Checkout Pro, pago confirmado consultando la API, OXXO pendi
   assert.equal((await get(other)).status, 200);
   assert.equal((await get()).status, 404, 'la llave anterior deja de servir');
   assert.equal((await post({ action: 'start', plan: 'pro', provider: 'mercadopago' }, other)).status, 200, 'ya pagado: no se cobra otra vez');
+});
+
+test('pedido de prueba: $10 MXN solo con el código secreto; sin código o con uno falso, precio normal', async () => {
+  const newToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  const start = async (extra, e = env) => { const orderId = crypto.randomUUID(), token = newToken();
+    const r = await edicion.onRequestPost({ env: e, params: {}, request: new Request('https://app.test/api/edicion', { method: 'POST',
+      headers: { 'x-edicion-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'start', orderId, plan: 'pro', ...extra }) }) });
+    assert.equal(r.status, 201);
+    return (await db.query('select amount_mxn from edicion_orders where id=$1', [orderId])).rows[0].amount_mxn; };
+  assert.equal(await start({ testCode: 'codigo-de-prueba-0123456789' }), 399, 'con tarjeta (Stripe) no hay precio de prueba');
+  assert.equal(stripeCalls.at(-1).body.get('line_items[0][price_data][unit_amount]'), '39900');
+  assert.equal(await start({ testCode: 'codigo-de-prueba-0123456789', provider: 'mercadopago' }), 10);
+  assert.equal(mpCalls.findLast(c => c.path === '/checkout/preferences').body.items[0].unit_price, 10);
+  assert.equal(await start({ testCode: 'otro-codigo-falso-000000', provider: 'mercadopago' }), 399);
+  assert.equal(await start({}), 399);
+  assert.equal(await start({ testCode: '', provider: 'mercadopago' }, { ...env, EDICION_TEST_CODE: '' }), 399, 'sin código configurado no hay prueba');
 });
