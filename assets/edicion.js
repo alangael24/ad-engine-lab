@@ -34,11 +34,26 @@ function renderPlan(enabled = config.enabled, mercadoPago = config.mercadoPago) 
     : `${mercadoPago ? 'Pago seguro con tarjeta (Stripe) o con Mercado Pago: saldo, tarjetas guardadas u OXXO.' : 'Pago seguro con Stripe.'} Después del pago subes ${videos > 1 ? 'cada video' : 'tu material'} desde tu celular${videos > 1 ? ', cuando quieras' : ''}.`;
 }
 
+// Solo pedidos pagados (los intentos de pago que no se completaron se quedan ocultos y se reutilizan al reintentar).
 function renderOrders() {
-  const orders = savedOrders();
+  const orders = savedOrders().filter(o => !o.pending && (!o.packIndex || o.packIndex === 1));
   $('[data-orders]').hidden = orders.length === 0;
-  $('[data-order-list]').innerHTML = orders.filter(o => !o.packIndex || o.packIndex === 1).map(o => `<li><a href="${orderLink(o.id, o.token)}">${(o.videos ?? 1) > 1 ? `Paquete de ${o.videos} videos` : 'Pedido'} del ${
-    new Date(o.createdAt).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}</a><span aria-hidden="true">→</span></li>`).join('');
+  $('[data-order-list]').innerHTML = orders.map(o => `<li><a class="ed-order-row" href="${orderLink(o.id, o.token)}">
+    <span>${(o.videos ?? 1) > 1 ? `Paquete de ${o.videos} videos` : 'Pedido'}</span>
+    <small>${new Date(o.createdAt).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</small>
+    <span aria-hidden="true">→</span></a></li>`).join('');
+}
+
+// Un intento que quedó "pendiente" pudo pagarse después (OXXO, o volvió por otro lado): se consulta y, si ya está pagado, aparece.
+async function checkPending() {
+  for (const o of savedOrders().filter(x => x.pending && !x.discarded).slice(0, 5)) {
+    try {
+      const r = await fetch(`/api/edicion?o=${o.id}`, { headers: { 'x-edicion-token': o.token, accept: 'application/json' } });
+      if (!r.ok) continue;
+      const { order } = await r.json();
+      if (order && order.status !== 'awaiting_payment') { rememberOrder({ ...o, pending: false }); renderOrders(); }
+    } catch { /* sin conexión: se revisa la próxima vez */ }
+  }
 }
 
 async function start(provider = 'stripe') {
@@ -67,6 +82,7 @@ if (pago === 'cancelado') { const b = $('[data-banner]'); b.textContent = 'El pa
 renderPlan(false);
 $('[data-packs]').addEventListener('click', e => { const b = e.target.closest('[data-videos]'); if (b) { videos = Number(b.dataset.videos); renderPlan(); } });
 renderOrders();
+checkPending();
 $('[data-start]').addEventListener('click', () => start());
 $('[data-start-mp]').addEventListener('click', () => start('mercadopago'));
 try {

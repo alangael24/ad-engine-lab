@@ -119,6 +119,10 @@ h1 { margin: 0 0 22px; text-align: center; font-family: "Iowan Old Style", "Pala
 .ed-cta:focus-visible, .ed-link:focus-visible, .ed-tool:focus-visible, .ed-quick button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ed-fine { margin: 0; color: var(--muted); font-size: 0.85rem; text-align: center; }
 .ed-orders li a { color: var(--text); }
+.ed-orders li:has(.ed-order-row) { display: block; padding: 0; }
+.ed-order-row { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; text-decoration: none; }
+.ed-order-row span:first-child { flex: 1; font-weight: 600; }
+.ed-order-row small { color: var(--muted); font-size: 0.85rem; }
 
 .ed-pedido h1 { margin-bottom: 16px; }
 .ed-steps-form { display: grid; gap: 12px; }
