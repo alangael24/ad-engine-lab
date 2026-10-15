@@ -17,9 +17,10 @@ const revisions = new URL('../supabase/migrations/20261014040000_edicion_revisio
 const pagoPrimero = new URL('../supabase/migrations/20261014050000_edicion_pago_primero.sql', import.meta.url);
 const env = { SUPABASE_URL: 'http://supabase.test', SUPABASE_SERVICE_ROLE_KEY: 'test-server-key', EDICION_ENABLED: 'true',
   STRIPE_SECRET_KEY: 'sk_test_only', STRIPE_WEBHOOK_SECRET: 'whsec_test_only', APP_URL: 'https://app.test',
-  EDICION_WORKER_TOKEN: 'local-edicion-worker-secret-not-a-real-key-123' };
+  EDICION_WORKER_TOKEN: 'local-edicion-worker-secret-not-a-real-key-123', MP_ACCESS_TOKEN: 'TEST-mp-token-only' };
 let db, stub, originalFetch, stripeCalls;
 const stripeSessions = new Map();
+const mpCalls = [], mpPayments = [];
 
 before(async () => {
   db = await database(); await db.exec(await readFile(migration, 'utf8')); await db.exec(await readFile(revisions, 'utf8')); await db.exec(await readFile(pagoPrimero, 'utf8'));
@@ -40,6 +41,15 @@ before(async () => {
         amount_total: Number(body.get('line_items[0][price_data][unit_amount]')), metadata: { kind: body.get('metadata[kind]'), order_id: body.get('metadata[order_id]') } };
       stripeSessions.set(id, { ...session, ...stripeSessions.get(id) });
       return new Response(JSON.stringify(session), { status: 200, headers });
+    }
+    if (new URL(request.url).hostname === 'api.mercadopago.com') {
+      // Mercado Pago falso: preferencias de Checkout Pro y búsqueda de pagos por external_reference.
+      const url = new URL(request.url), reply = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
+      mpCalls.push({ method: request.method, path: url.pathname, auth: request.headers.get('authorization'), body: request.method === 'POST' ? await request.json() : null, query: url.searchParams });
+      if (url.pathname === '/checkout/preferences') return reply({ id: `pref_${mpCalls.length}`, init_point: `https://www.mercadopago.test/checkout?pref=${mpCalls.length}` }, 201);
+      if (url.pathname === '/v1/payments/search') return reply({ results: mpPayments.filter(p => p.external_reference === url.searchParams.get('external_reference') && p.status === url.searchParams.get('status')) });
+      const found = mpPayments.find(p => url.pathname === `/v1/payments/${p.id}`);
+      return found ? reply(found) : reply({ message: 'Payment not found' }, 404);
     }
     return stub.fetch(request);
   };
@@ -380,4 +390,49 @@ test('sin cuenta: pagar primero, subir por partes, enviar, entregar, cambios y r
   assert.equal((await post({ action: 'recover', sessionId }, other)).status, 200);
   assert.equal((await get('', other)).status, 200);
   assert.equal((await get()).status, 404);
+});
+
+test('Mercado Pago: Checkout Pro, pago confirmado consultando la API, OXXO pendiente y recuperar el enlace', async () => {
+  const newToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  const token = newToken(), orderId = crypto.randomUUID();
+  const req = (resource, method = 'GET', body, t = token) => new Request(`https://app.test${resource}`, {
+    method, headers: { 'x-edicion-token': t, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const post = (body, t) => edicion.onRequestPost({ env, params: {}, request: req('/api/edicion', 'POST', { orderId, ...body }, t) });
+  const get = t => edicion.onRequestGet({ env, params: {}, request: req(`/api/edicion?o=${orderId}`, 'GET', undefined, t) });
+
+  const config = await (await edicion.onRequestGet({ env, params: {}, request: new Request('https://app.test/api/edicion?config=1') })).json();
+  assert.equal(config.mercadoPago, true);
+  const noMp = await (await edicion.onRequestGet({ env: { ...env, MP_ACCESS_TOKEN: '' }, params: {}, request: new Request('https://app.test/api/edicion?config=1') })).json();
+  assert.equal(noMp.mercadoPago, false, 'sin token no se ofrece');
+
+  const started = await post({ action: 'start', plan: 'pro', provider: 'mercadopago' });
+  assert.equal(started.status, 201);
+  assert.match((await started.json()).checkoutUrl, /^https:\/\/www\.mercadopago\.test\/checkout/);
+  const pref = mpCalls.findLast(c => c.path === '/checkout/preferences');
+  assert.equal(pref.auth, 'Bearer TEST-mp-token-only');
+  assert.equal(pref.body.external_reference, orderId);
+  assert.deepEqual(pref.body.items.map(i => [i.currency_id, i.unit_price, i.quantity]), [['MXN', EDICION_PLANS.pro.price, 1]], 'precio del servidor');
+  assert.equal(pref.body.back_urls.success, `https://app.test/edicion/p/?o=${orderId}&mp=1`);
+
+  // OXXO pendiente: no hay pago aprobado, el pedido sigue esperando.
+  mpPayments.push({ id: 900001, status: 'pending', external_reference: orderId, transaction_amount: 399, currency_id: 'MXN' });
+  assert.equal((await (await get()).json()).order.status, 'awaiting_payment');
+  // Un pago aprobado de otro monto no se acepta.
+  const otro = crypto.randomUUID();
+  mpPayments.push({ id: 900002, status: 'approved', external_reference: otro, transaction_amount: 1, currency_id: 'MXN' });
+  // Se acredita: al consultar, el pedido pasa a esperar el material con el correo del pagador.
+  mpPayments.push({ id: 900003, status: 'approved', external_reference: orderId, transaction_amount: 399, currency_id: 'MXN', payer: { email: 'mp@correo.test' } });
+  assert.equal((await (await get()).json()).order.status, 'awaiting_material');
+  const row = (await db.query('select checkout_session_id, email from edicion_orders where id=$1', [orderId])).rows[0];
+  assert.deepEqual([row.checkout_session_id, row.email], ['mp_900003', 'mp@correo.test']);
+
+  // Otro navegador al volver de Mercado Pago: el pago aprobado emite una llave nueva; los inventados o ajenos no.
+  const other = newToken();
+  assert.equal((await post({ action: 'recover', paymentId: '900002' }, other)).status, 404, 'pago de otro pedido');
+  assert.equal((await post({ action: 'recover', paymentId: '123456789' }, other)).status, 404, 'no existe');
+  assert.equal((await post({ action: 'recover', paymentId: 'abc' }, other)).status, 404);
+  assert.equal((await post({ action: 'recover', paymentId: '900003' }, other)).status, 200);
+  assert.equal((await get(other)).status, 200);
+  assert.equal((await get()).status, 404, 'la llave anterior deja de servir');
+  assert.equal((await post({ action: 'start', plan: 'pro', provider: 'mercadopago' }, other)).status, 200, 'ya pagado: no se cobra otra vez');
 });

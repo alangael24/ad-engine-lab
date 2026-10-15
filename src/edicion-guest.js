@@ -2,6 +2,7 @@ import { getSupabaseAdmin, json } from './backend.js';
 import { ApiError, rpc, UUID } from './generations.js';
 import { signed } from './studio.js';
 import { applyEdicionPayment } from './edicion-payment.js';
+import { asSession, createPreference, mercadoPagoEnabled, MP_PREFIX, paymentById } from './edicion-mercadopago.js';
 import { EDICION_PLANS, MAX_INSTRUCTIONS, MAX_NAMES, MAX_PARTS, MAX_REVISION_REQUEST, MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS,
   PART_BYTES, referenceUrl } from '../assets/edicion-plans.js';
 
@@ -102,10 +103,28 @@ export async function postGuest(context, body, { enabled, stripeClient, reconcil
     const order = await call('create', { plan: plan.code, amountMxn: plan.price });
     if (order.status !== 'awaiting_payment') return json({ order }, 200);
     const appUrl = String(context.env.APP_URL || 'https://creativerushai.com').replace(/\/$/, '');
+    if (body.provider === 'mercadopago') {
+      if (!mercadoPagoEnabled(context.env)) throw new ApiError('EDICION_INVALID');
+      const pref = await createPreference(context.env, order, plan, appUrl);
+      await call('attach_session', { checkoutSessionId: `${MP_PREFIX}${pref.id}` });
+      return json({ checkoutUrl: pref.url }, 201);
+    }
     const session = await stripeClient(context.env).checkout.sessions.create(
       guestCheckoutParams(order, plan, appUrl), { idempotencyKey: `edicion-${order.id}` });
     await call('attach_session', { checkoutSessionId: session.id });
     return json({ checkoutUrl: session.url }, 201);
+  }
+  if (body.action === 'recover' && body.paymentId !== undefined) {
+    // Igual que con Stripe, pero con el pago aprobado de Mercado Pago (llega en la URL de regreso).
+    if (!mercadoPagoEnabled(context.env) || !/^\d{5,20}$/.test(String(body.paymentId))) throw new ApiError('EDICION_NOT_FOUND');
+    const payment = await paymentById(context.env, String(body.paymentId)).catch(error => {
+      if (error?.status === 404 || error?.status === 400) throw new ApiError('EDICION_NOT_FOUND');
+      throw error;
+    });
+    if (payment.status !== 'approved' || payment.external_reference !== body.orderId) throw new ApiError('EDICION_NOT_FOUND');
+    const session = asSession(payment, body.orderId);
+    await applyEdicionPayment(db, { id: `reconcile:${session.id}` }, session);
+    return json({ order: await call('recover', { sessionId: session.id }) });
   }
   if (body.action === 'recover') {
     // Otro navegador o la llave se perdió: la sesión de Stripe pagada prueba que es quien compró.

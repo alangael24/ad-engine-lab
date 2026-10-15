@@ -7,6 +7,8 @@ const $ = sel => document.querySelector(sel);
 const $$ = sel => [...document.querySelectorAll(sel)];
 const params = new URLSearchParams(location.search);
 const orderId = params.get('o');
+// Pago en efectivo (OXXO) o en revisión: Mercado Pago regresa con collection_status=pending.
+const mpPending = ['pending', 'in_process'].includes(params.get('collection_status'));
 const state = { token: null, order: null, versions: [], version: null, uploads: {}, previews: {}, meta: {}, busy: false, pollTimer: null, pollCount: 0 };
 const QUICK = ['Subtítulos más grandes', 'Más dinámico', 'Menos texto en pantalla', 'Cambia el color de los textos', 'Quita una escena'];
 const setStatus = (text, kind = '') => { const el = $('[data-status]'); el.textContent = text; el.dataset.kind = kind; };
@@ -27,11 +29,14 @@ async function resolveToken() {
   const fromLink = new URLSearchParams(location.hash.slice(1)).get('t');
   if (fromLink && /^[A-Za-z0-9_-]{43}$/.test(fromLink)) state.token = fromLink;
   else state.token = tokenFor(orderId);
-  const session = params.get('s');
+  const session = params.get('s'), mpPayment = params.get('payment_id') || params.get('collection_id');
   if (!state.token && session) {
     // Otro navegador al volver de Stripe: la sesión pagada emite una llave nueva para este dispositivo.
     state.token = newToken();
     await api('POST', { action: 'recover', sessionId: session });
+  } else if (!state.token && /^\d{5,20}$/.test(mpPayment || '') && params.get('collection_status') === 'approved') {
+    state.token = newToken();                                          // lo mismo al volver de Mercado Pago
+    await api('POST', { action: 'recover', paymentId: mpPayment });
   }
   if (!state.token) throw new Error('Abre el enlace privado de tu pedido (el que copiaste o el de tu correo de pago).');
   rememberOrder({ id: orderId, token: state.token, pending: false });
@@ -70,7 +75,8 @@ function render() {
   const o = state.order;
   $('[data-title]').textContent = TITLES[o.status] || 'Tu pedido';
   $('[data-lead]').textContent = {
-    awaiting_payment: 'Esto tarda unos segundos. No cierres esta página.',
+    awaiting_payment: mpPending ? 'Tu pago está pendiente (por ejemplo, en OXXO). En cuanto se acredite, vuelve a esta página desde este mismo celular para subir tu material.'
+      : 'Esto tarda unos segundos. No cierres esta página.',
     awaiting_material: 'Sube el video que te gusta y el tuyo. Puedes hacerlo desde tu celular.',
     paid: 'Suele tardar entre 15 y 30 minutos. Puedes cerrar esta página: con tu enlace vuelves cuando quieras.',
     processing: 'Suele tardar entre 15 y 30 minutos. Puedes cerrar esta página: con tu enlace vuelves cuando quieras.',

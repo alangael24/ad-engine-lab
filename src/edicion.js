@@ -3,6 +3,7 @@ import { json } from './backend.js';
 import { authContext, readJson, rpc, ApiError, apiError, UUID } from './generations.js';
 import { own, signed } from './studio.js';
 import { applyEdicionPayment } from './edicion-payment.js';
+import { approvedPayment, asSession, mercadoPagoEnabled, MP_PREFIX } from './edicion-mercadopago.js';
 import { getGuest, postGuest } from './edicion-guest.js';
 import { EDICION_PLANS, MAX_INSTRUCTIONS, MAX_REVISION_REQUEST, referenceUrl } from '../assets/edicion-plans.js';
 
@@ -72,7 +73,7 @@ export function checkoutParams(order, plan, user, appUrl) {
   };
 }
 
-// Confirma pagos consultando la sesión en Stripe (no depende del webhook del sitio principal).
+// Confirma pagos consultando a Stripe o a Mercado Pago (no depende de webhooks).
 // Es idempotente: edicion_payment solo cambia pedidos que siguen en awaiting_payment.
 export async function reconcilePayments(db, env, orders, stripe = stripeClient(env)) {
   const pending = orders.filter(o => o.status === 'awaiting_payment' && o.checkout_session_id
@@ -80,8 +81,16 @@ export async function reconcilePayments(db, env, orders, stripe = stripeClient(e
   let changed = false;
   for (const o of pending) {
     try {
-      const session = await stripe.checkout.sessions.retrieve(o.checkout_session_id);
-      if (session.payment_status !== 'paid' || session.metadata?.kind !== 'edicion' || session.metadata?.order_id !== o.id) continue;
+      let session;
+      if (o.checkout_session_id.startsWith(MP_PREFIX)) {
+        if (!mercadoPagoEnabled(env)) continue;
+        const payment = await approvedPayment(env, o.id);
+        if (!payment) continue;
+        session = asSession(payment, o.id);
+      } else {
+        session = await stripe.checkout.sessions.retrieve(o.checkout_session_id);
+        if (session.payment_status !== 'paid' || session.metadata?.kind !== 'edicion' || session.metadata?.order_id !== o.id) continue;
+      }
       const r = await applyEdicionPayment(db, { id: `reconcile:${session.id}` }, session);
       changed ||= Boolean(r?.applied);
     } catch (error) { console.error('edicion_reconcile_failed', o.id, error?.message); }
@@ -96,7 +105,7 @@ const guestOptions = env => ({ enabled: edicionEnabled(env), stripeClient, recon
 export async function getEdicion(context) {
   try {
     const url = new URL(context.request.url);
-    if (url.searchParams.has('config')) return json({ enabled: edicionEnabled(context.env), plans: EDICION_PLANS });
+    if (url.searchParams.has('config')) return json({ enabled: edicionEnabled(context.env), mercadoPago: edicionEnabled(context.env) && mercadoPagoEnabled(context.env), plans: EDICION_PLANS });
     if (url.searchParams.has('o')) return await getGuest(context, url, guestOptions(context.env));
     const { db, user } = await authContext(context);
     const reconcile = async rows => edicionEnabled(context.env) && await reconcilePayments(db, context.env, rows);
