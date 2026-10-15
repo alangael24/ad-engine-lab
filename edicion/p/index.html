@@ -30,17 +30,32 @@
           <div class="ed-step-body" data-body="reference">
             <input type="url" inputmode="url" data-ref-link placeholder="Pega el link de TikTok, Instagram o YouTube" autocomplete="off" />
             <label class="ed-file-link">o súbelo desde tu galería<input type="file" accept="video/*" data-file="reference" /></label>
-            <div class="ed-progress" data-progress="reference" hidden><i></i><small></small></div>
+          </div>
+          <div class="ed-media" data-media="reference" hidden>
+            <div class="ed-thumb" data-thumb="reference"><video muted playsinline loop preload="metadata"></video><img alt="" /></div>
+            <div class="ed-media-info">
+              <p><span class="ed-ok" data-media-ok>✓</span><b data-media-name></b></p>
+              <small data-media-meta></small>
+              <div class="ed-progress" data-progress="reference" hidden><i></i><small></small></div>
+              <button type="button" class="ed-link" data-change="reference" data-media-change>Cambiar</button>
+            </div>
           </div>
         </section>
 
         <section class="ed-step" data-step="source">
           <h2><b>2</b> Tu video</h2>
-          <div class="ed-done" data-done="source" hidden><span>✓</span><small data-done-name="source"></small><button type="button" class="ed-link" data-change="source">Cambiar</button></div>
           <div class="ed-step-body" data-body="source">
             <label class="ed-pick">Elegir mi video<input type="file" accept="video/*" data-file="source" /></label>
             <small class="ed-help">Hasta 3 minutos. Si se corta la señal, se reanuda solo.</small>
-            <div class="ed-progress" data-progress="source" hidden><i></i><small></small></div>
+          </div>
+          <div class="ed-media" data-media="source" hidden>
+            <div class="ed-thumb" data-thumb="source"><video muted playsinline loop preload="metadata"></video><img alt="" /></div>
+            <div class="ed-media-info">
+              <p><span class="ed-ok" data-media-ok>✓</span><b data-media-name></b></p>
+              <small data-media-meta></small>
+              <div class="ed-progress" data-progress="source" hidden><i></i><small></small></div>
+              <button type="button" class="ed-link" data-change="source" data-media-change>Cambiar</button>
+            </div>
           </div>
           <p class="ed-check" data-check="source" hidden></p>
         </section>

@@ -107,7 +107,7 @@ h1 { margin: 0 0 22px; text-align: center; font-family: "Iowan Old Style", "Pala
 
 .ed-pedido h1 { margin-bottom: 16px; }
 .ed-steps-form { display: grid; gap: 12px; }
-.ed-step { display: grid; gap: 12px; padding: 18px; }
+.ed-step { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; }
 .ed-step h2 { display: flex; align-items: center; gap: 10px; }
 .ed-step h2 b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--text); color: #fff; font-size: 0.8rem; }
 .ed-step h2 small { color: var(--muted); font-weight: 400; }
@@ -129,7 +129,18 @@ h1 { margin: 0 0 22px; text-align: center; font-family: "Iowan Old Style", "Pala
 .ed-progress small { color: var(--muted); font-size: 0.85rem; }
 .ed-done { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: #eef7f1; }
 .ed-done span { color: var(--green); font-weight: 700; }
-.ed-done small { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-done small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-media { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 16px; background: #f4f2ec; }
+.ed-thumb { position: relative; flex: none; width: 92px; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; background: #1f1e1d; }
+.ed-thumb[data-wide="true"] { width: 132px; aspect-ratio: 16 / 9; }
+.ed-thumb video, .ed-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ed-thumb.is-empty::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, 0.7); font-size: 1.4rem; }
+.ed-media-info { display: grid; flex: 1; min-width: 0; gap: 6px; justify-items: start; }
+.ed-media-info p { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; margin: 0; }
+.ed-media-info b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ed-media-info small { color: var(--muted); font-size: 0.85rem; }
+.ed-media-info .ed-progress { width: 100%; }
+.ed-ok { color: var(--green); font-weight: 700; }
 .ed-link { padding: 0; border: 0; background: none; color: var(--accent-2); font: inherit; font-size: 0.9rem; text-decoration: underline; cursor: pointer; }
 .ed-check { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fff6e5; color: #8a5a00; font-size: 0.9rem; }
 

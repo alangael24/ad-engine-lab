@@ -7,7 +7,7 @@ const $ = sel => document.querySelector(sel);
 const $$ = sel => [...document.querySelectorAll(sel)];
 const params = new URLSearchParams(location.search);
 const orderId = params.get('o');
-const state = { token: null, order: null, versions: [], version: null, uploads: {}, busy: false, pollTimer: null, pollCount: 0 };
+const state = { token: null, order: null, versions: [], version: null, uploads: {}, previews: {}, meta: {}, busy: false, pollTimer: null, pollCount: 0 };
 const QUICK = ['Subtítulos más grandes', 'Más dinámico', 'Menos texto en pantalla', 'Cambia el color de los textos', 'Quita una escena'];
 const setStatus = (text, kind = '') => { const el = $('[data-status]'); el.textContent = text; el.dataset.kind = kind; };
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -92,11 +92,54 @@ function renderMaterial() {
   const done = { reference: o.referenceUrl ? o.referenceUrl.replace(/^https:\/\/(www\.)?/, '') : o.referenceName, source: o.sourceName };
   for (const kind of ['reference', 'source']) {
     const u = state.uploads[kind], finished = Boolean(done[kind]) && !u?.active && !u?.editing;
-    $(`[data-done="${kind}"]`).hidden = !finished;
-    $(`[data-done-name="${kind}"]`).textContent = done[kind] || '';
-    $(`[data-body="${kind}"]`).hidden = finished;
+    const isLink = kind === 'reference' && Boolean(o.referenceUrl);
+    const doneRow = $(`[data-done="${kind}"]`);
+    if (doneRow) { doneRow.hidden = !(finished && isLink); $(`[data-done-name="${kind}"]`).textContent = done[kind] || ''; }
+    const media = $(`[data-media="${kind}"]`), showMedia = Boolean(u?.active) || (finished && !isLink);
+    media.hidden = !showMedia;
+    if (showMedia) renderMedia(kind, u?.active ? u.name : done[kind], Boolean(u?.active));
+    $(`[data-body="${kind}"]`).hidden = finished || Boolean(u?.active);
   }
   $('[data-submit]').disabled = state.busy || !(done.reference && done.source) || Object.values(state.uploads).some(u => u.active);
+}
+
+// Vista previa del video elegido: el archivo local mientras la página está abierta; al volver, un cuadro guardado en este navegador.
+const thumbKey = kind => `ed-thumb:${orderId}:${kind}`;
+function storedThumb(kind, name) {
+  try { const t = JSON.parse(localStorage.getItem(thumbKey(kind)) || 'null'); return t && t.name === name ? t : null; } catch { return null; }
+}
+function renderMedia(kind, name, uploading) {
+  const media = $(`[data-media="${kind}"]`), box = media.querySelector('.ed-thumb'), video = box.querySelector('video'), img = box.querySelector('img');
+  const live = state.previews[kind], saved = live ? null : storedThumb(kind, name), meta = state.meta[kind] || saved;
+  media.querySelector('[data-media-name]').textContent = name || '';
+  media.querySelector('[data-media-ok]').hidden = uploading;
+  media.querySelector('[data-media-change]').hidden = uploading;
+  media.querySelector('[data-media-meta]').textContent = meta?.dur ? `${clock(meta.dur)}${meta.wide ? ' · horizontal' : ''}` : '';
+  box.dataset.wide = meta?.wide ? 'true' : 'false';
+  if (live && video.dataset.src !== live) { video.dataset.src = live; video.src = live; video.play().catch(() => {}); }
+  video.hidden = !live || video.dataset.failed === live;
+  img.hidden = Boolean(live) || !saved?.img;
+  if (saved?.img && img.getAttribute('src') !== saved.img) img.src = saved.img;
+  box.classList.toggle('is-empty', video.hidden && img.hidden);
+}
+function setPreview(kind, file, info) {
+  if (state.previews[kind]) URL.revokeObjectURL(state.previews[kind]);
+  const url = state.previews[kind] = URL.createObjectURL(file);
+  state.meta[kind] = { dur: info.duration, wide: info.width > info.height };
+  const video = $(`[data-thumb="${kind}"] video`);
+  video.onerror = () => { video.dataset.failed = url; if (state.order) renderMaterial(); };   // formato que este navegador no reproduce
+  // Guarda un cuadro pequeño para mostrarlo si el cliente vuelve más tarde (sin el archivo).
+  const probe = document.createElement('video');
+  probe.muted = true; probe.playsInline = true; probe.preload = 'auto'; probe.src = url;
+  probe.addEventListener('loadeddata', () => { probe.currentTime = Math.min(1, (probe.duration || 2) / 3); }, { once: true });
+  probe.addEventListener('seeked', () => {
+    try {
+      const w = 180, h = Math.round(w * probe.videoHeight / probe.videoWidth) || 320, c = document.createElement('canvas');
+      c.width = w; c.height = h; c.getContext('2d').drawImage(probe, 0, 0, w, h);
+      localStorage.setItem(thumbKey(kind), JSON.stringify({ name: file.name, img: c.toDataURL('image/jpeg', 0.7), ...state.meta[kind] }));
+    } catch { /* sin almacenamiento o formato no decodificable: solo se pierde la miniatura al volver */ }
+    probe.removeAttribute('src'); probe.load();
+  }, { once: true });
 }
 
 function renderTrack() {
@@ -145,11 +188,12 @@ async function pick(kind, file) {
     if (info.width > info.height) notes.push('Tu video es horizontal: lo pasaremos a vertical encuadrando lo importante.');
     check.textContent = notes.join(' '); check.hidden = notes.length === 0;
   }
+  setPreview(kind, file, info);
   await upload(kind, file, info);
 }
 
 async function upload(kind, file, info) {
-  const u = state.uploads[kind] = { active: true, sent: 0 };
+  const u = state.uploads[kind] = { active: true, sent: 0, name: file.name };
   const bar = $(`[data-progress="${kind}"]`), parts = Math.ceil(file.size / PART_BYTES);
   const show = () => { bar.hidden = false; const pct = Math.min(100, Math.floor(u.sent / file.size * 100)); bar.querySelector('i').style.width = `${pct}%`;
     bar.querySelector('small').textContent = navigator.onLine === false ? 'Sin señal: seguimos cuando vuelva…' : `Subiendo ${pct}%`; };
@@ -197,6 +241,7 @@ async function saveLink() {
   if (!input.value.trim()) return;
   if (!link) { setStatus('Ese link no parece de TikTok, Instagram, YouTube, Facebook, X o Vimeo.', 'error'); return; }
   try { const { order } = await api('POST', { action: 'material', kind: 'reference', referenceUrl: link }); state.order = order; input.value = '';
+    if (state.previews.reference) { URL.revokeObjectURL(state.previews.reference); delete state.previews.reference; delete state.meta.reference; }
     state.uploads.reference = { active: false }; setStatus(''); render(); }
   catch (error) { setStatus(error.message, 'error'); }
 }
@@ -251,7 +296,7 @@ function setupVoice() {
 // ---------- Eventos ----------
 for (const kind of ['reference', 'source']) {
   $(`[data-file="${kind}"]`).addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) pick(kind, f); });
-  $(`[data-change="${kind}"]`).addEventListener('click', () => { state.uploads[kind] = { active: false, editing: true }; renderMaterial(); });
+  $$(`[data-change="${kind}"]`).forEach(b => b.addEventListener('click', () => { state.uploads[kind] = { active: false, editing: true }; renderMaterial(); }));
 }
 $('[data-ref-link]').addEventListener('paste', () => setTimeout(saveLink, 0));
 $('[data-ref-link]').addEventListener('change', saveLink);
