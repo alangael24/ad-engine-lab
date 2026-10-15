@@ -50,6 +50,15 @@ export async function onRequestPost(context) {
     if (!/^[\w-]{1,80}$/.test(b.workerId || '')) throw new ApiError('UNAUTHORIZED');
     const kind = KINDS[b.kind || 'order'];
     if (!kind) throw new ApiError('EDICION_INVALID');
+    if (b.action === 'paid') {
+      // Avisos (WhatsApp del dueño): pedidos pagados desde "since" (máx. 2 días atrás). Solo el pedido principal de cada paquete.
+      const since = new Date(Math.max(Date.parse(b.since) || 0, Date.now() - 2 * 864e5)).toISOString();
+      const q = await db.from('edicion_orders').select('id, plan, amount_mxn, pack_size, status, paid_at, checkout_session_id')
+        .gt('paid_at', since).is('pack_id', null).order('paid_at', { ascending: true }).limit(50);
+      if (q.error) throw q.error;
+      return json({ orders: q.data.map(o => ({ id: o.id, plan: o.plan, amountMxn: o.amount_mxn, videos: o.pack_size ?? 1, status: o.status, paidAt: o.paid_at,
+        provider: String(o.checkout_session_id || '').startsWith('mp_') ? 'mercadopago' : 'stripe' })) });
+    }
     const args = { p_worker: b.workerId, p_action: b.action, p_id: b.jobId || null, p_lease: b.leaseToken || null, p_result: b.result || null };
     if (b.action === 'claim') {
       if (context.env.EDICION_ENABLED !== 'true') return json({ job: null });

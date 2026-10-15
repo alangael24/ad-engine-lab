@@ -507,3 +507,14 @@ test('México solo con Mercado Pago: EDICION_STRIPE=false oculta y rechaza Strip
   const sinMp = await (await edicion.onRequestGet({ env: { ...mx, MP_ACCESS_TOKEN: '' }, params: {}, request: new Request('https://app.test/api/edicion?config=1') })).json();
   assert.equal(sinMp.stripe, true);
 });
+
+test('avisos: el worker consulta los pedidos pagados recientes (solo el principal de cada paquete)', async () => {
+  const desde = new Date(Date.now() - 60000).toISOString();
+  const r = await (await runWorker({ action: 'paid', since: desde })).json();
+  assert.ok(Array.isArray(r.orders), JSON.stringify(r));
+  for (const o of r.orders) { assert.ok(Date.parse(o.paidAt) > Date.parse(desde)); assert.ok(o.amountMxn > 0); assert.ok(['mercadopago', 'stripe'].includes(o.provider)); }
+  const todos = (await (await runWorker({ action: 'paid', since: '2000-01-01' })).json()).orders;
+  assert.ok(todos.length >= 1, 'hay pedidos pagados en los tests anteriores');
+  assert.ok(todos.some(o => o.provider === 'mercadopago' && o.videos === 3 && o.amountMxn === 1000), 'el paquete de 3 aparece una sola vez');
+  assert.equal((await edicionWorker.onRequestPost(ctx('/api/edicion-worker', 'token-falso-0123456789abcdef0123', 'POST', { workerId: 'x', action: 'paid' }))).status, 401);
+});

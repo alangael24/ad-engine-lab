@@ -50,6 +50,7 @@ export function mockSupabase(db) {
       for (const [key,value] of url.searchParams) {
         if(['select','order','limit','offset'].includes(key)) continue;
         if(value==='not.is.null'){conditions.push(`${safe(key)} is not null`);continue;}
+        if(value==='is.null'){conditions.push(`${safe(key)} is null`);continue;}
         const dot=value.indexOf('.'),op=value.slice(0,dot),rhs=value.slice(dot+1);
         if(op==='in'){args.push(rhs.slice(1,-1).split(',').map(v=>v.replace(/^"|"$/g,'')));conditions.push(`${safe(key)} = any($${args.length})`);continue;}
         if(!['eq','gt'].includes(op)) throw Error(`Unexpected filter ${op}`);
