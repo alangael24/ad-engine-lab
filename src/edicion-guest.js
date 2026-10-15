@@ -119,6 +119,7 @@ export async function postGuest(context, body, { enabled, stripeClient, reconcil
     const order = await call('create', { plan: plan.code, amountMxn: plan.price, videos: pack.videos });
     if (order.status !== 'awaiting_payment') return json({ order }, 200);
     const appUrl = String(context.env.APP_URL || 'https://creativerushai.com').replace(/\/$/, '');
+    if (body.provider !== 'mercadopago' && context.env.EDICION_STRIPE === 'false' && mercadoPagoEnabled(context.env)) throw new ApiError('EDICION_INVALID');
     if (body.provider === 'mercadopago') {
       if (!mercadoPagoEnabled(context.env)) throw new ApiError('EDICION_INVALID');
       const pref = await createPreference(context.env, order, plan, appUrl);

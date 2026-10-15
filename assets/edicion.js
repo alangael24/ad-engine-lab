@@ -6,7 +6,7 @@ import { newToken, rememberOrder, savedOrders, orderLink } from './edicion-pedid
 const TEST_CODE = new URLSearchParams(location.search).get('prueba');
 const PLAN = TEST_CODE ? { ...EDICION_PLANS.pro, name: 'Pro (prueba)' } : EDICION_PLANS.pro;
 const priceOf = pack => (TEST_CODE ? 10 : pack.price);
-let videos = 1, config = { enabled: false, mercadoPago: false };
+let videos = 1, config = { enabled: false, mercadoPago: false, stripe: true };
 const $ = sel => document.querySelector(sel);
 const money = n => `$${n.toLocaleString('es-MX')} MXN`;
 const setStatus = (text, kind = '') => { const el = $('[data-status]'); el.textContent = text; el.dataset.kind = kind; };
@@ -29,9 +29,10 @@ function renderPlan(enabled = config.enabled, mercadoPago = config.mercadoPago) 
   button.textContent = enabled ? (mercadoPago ? `Pagar con tarjeta · ${money(price)}` : `Empezar · ${money(price)}`) : 'Muy pronto';
   mp.hidden = !(enabled && mercadoPago); mp.disabled = !(enabled && mercadoPago);
   mp.textContent = `Pagar con Mercado Pago · ${money(price)}`;
-  if (TEST_CODE) { button.hidden = true; button.disabled = true; }                // la prueba es solo con Mercado Pago
+  const mpOnly = TEST_CODE || (mercadoPago && !config.stripe);                     // México: solo Mercado Pago
+  if (mpOnly) { button.hidden = true; button.disabled = true; mp.textContent = `Pagar · ${money(price)}`; }
   $('[data-start-note]').textContent = !enabled ? 'Todavía no tomamos pedidos. Vuelve pronto.'
-    : `${mercadoPago ? 'Pago seguro con tarjeta (Stripe) o con Mercado Pago: saldo, tarjetas guardadas u OXXO.' : 'Pago seguro con Stripe.'} Después del pago subes ${videos > 1 ? 'cada video' : 'tu material'} desde tu celular${videos > 1 ? ', cuando quieras' : ''}.`;
+    : `${mpOnly ? 'Pago seguro con Mercado Pago: tarjeta de crédito o débito, saldo, OXXO o transferencia SPEI.' : mercadoPago ? 'Pago seguro con tarjeta (Stripe) o con Mercado Pago: saldo, tarjetas guardadas u OXXO.' : 'Pago seguro con Stripe.'} Después del pago subes ${videos > 1 ? 'cada video' : 'tu material'} desde tu celular${videos > 1 ? ', cuando quieras' : ''}.`;
 }
 
 // Solo pedidos pagados (los intentos de pago que no se completaron se quedan ocultos y se reutilizan al reintentar).
@@ -87,5 +88,5 @@ $('[data-start]').addEventListener('click', () => start());
 $('[data-start-mp]').addEventListener('click', () => start('mercadopago'));
 try {
   const c = await (await fetch('/api/edicion?config=1', { headers: { accept: 'application/json' } })).json();
-  config = { enabled: Boolean(c.enabled), mercadoPago: Boolean(c.mercadoPago) }; renderPlan();
+  config = { enabled: Boolean(c.enabled), mercadoPago: Boolean(c.mercadoPago), stripe: c.stripe !== false }; renderPlan();
 } catch { setStatus('No pudimos conectar. Recarga la página.', 'error'); }

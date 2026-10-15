@@ -491,3 +491,19 @@ test('paquete de 3 videos: un pago de $1,000 activa los 3; cada video se abre co
   assert.equal((await get(second, recovered)).status, 200, 'recuperar el principal recupera todo el paquete');
   assert.equal((await get(second)).status, 404);
 });
+
+test('México solo con Mercado Pago: EDICION_STRIPE=false oculta y rechaza Stripe', async () => {
+  const mx = { ...env, EDICION_STRIPE: 'false' };
+  const cfg = await (await edicion.onRequestGet({ env: mx, params: {}, request: new Request('https://app.test/api/edicion?config=1') })).json();
+  assert.deepEqual([cfg.enabled, cfg.mercadoPago, cfg.stripe], [true, true, false]);
+  const start = provider => edicion.onRequestPost({ env: mx, params: {}, request: new Request('https://app.test/api/edicion', { method: 'POST',
+    headers: { 'x-edicion-token': Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'), 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'start', orderId: crypto.randomUUID(), plan: 'pro', ...(provider ? { provider } : {}) }) }) });
+  const before = stripeCalls.length;
+  assert.equal((await start()).status, 400, 'sin Stripe');
+  assert.equal(stripeCalls.length, before);
+  assert.equal((await start('mercadopago')).status, 201);
+  // Si Mercado Pago no estuviera configurado, Stripe sigue disponible para no dejar la página sin forma de pago.
+  const sinMp = await (await edicion.onRequestGet({ env: { ...mx, MP_ACCESS_TOKEN: '' }, params: {}, request: new Request('https://app.test/api/edicion?config=1') })).json();
+  assert.equal(sinMp.stripe, true);
+});

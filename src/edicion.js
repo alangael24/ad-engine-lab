@@ -34,6 +34,11 @@ export function edicionEnabled(env) {
   return env.EDICION_ENABLED === 'true' && Boolean(env.STRIPE_SECRET_KEY);
 }
 
+// México cobra solo con Mercado Pago: EDICION_STRIPE="false" apaga el pago con Stripe (si Mercado Pago está configurado).
+export function stripeCheckoutEnabled(env) {
+  return !(env.EDICION_STRIPE === 'false' && mercadoPagoEnabled(env));
+}
+
 export function stripeClient(env) {
   return new Stripe(env.STRIPE_SECRET_KEY, { apiVersion: '2026-07-29.dahlia', httpClient: Stripe.createFetchHttpClient() });
 }
@@ -105,7 +110,8 @@ const guestOptions = env => ({ enabled: edicionEnabled(env), stripeClient, recon
 export async function getEdicion(context) {
   try {
     const url = new URL(context.request.url);
-    if (url.searchParams.has('config')) return json({ enabled: edicionEnabled(context.env), mercadoPago: edicionEnabled(context.env) && mercadoPagoEnabled(context.env), plans: EDICION_PLANS });
+    if (url.searchParams.has('config')) return json({ enabled: edicionEnabled(context.env), mercadoPago: edicionEnabled(context.env) && mercadoPagoEnabled(context.env),
+      stripe: stripeCheckoutEnabled(context.env), plans: EDICION_PLANS });
     if (url.searchParams.has('o')) return await getGuest(context, url, guestOptions(context.env));
     const { db, user } = await authContext(context);
     const reconcile = async rows => edicionEnabled(context.env) && await reconcilePayments(db, context.env, rows);

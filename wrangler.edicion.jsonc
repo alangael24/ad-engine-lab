@@ -15,5 +15,5 @@
   {"pattern":"creativerushai.com/assets/edicion*","zone_name":"creativerushai.com"}
  ],
  "assets":{"directory":"dist-edicion","binding":"ASSETS","run_worker_first":true},
- "vars":{"APP_URL":"https://creativerushai.com","SUPABASE_URL":"https://ozkewphfxaohtihxmgoo.supabase.co","EDICION_ENABLED":"true"}
+ "vars":{"APP_URL":"https://creativerushai.com","SUPABASE_URL":"https://ozkewphfxaohtihxmgoo.supabase.co","EDICION_ENABLED":"true","EDICION_STRIPE":"false"}
 }
