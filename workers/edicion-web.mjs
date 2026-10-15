@@ -27,6 +27,17 @@ export default {
     if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
     if (page && !url.pathname.endsWith('/') && !url.pathname.endsWith('.html')) return Response.redirect(new URL(page + url.search, url), 308);
     const res = await env.ASSETS.fetch(page ? new Request(new URL(page, url), request) : request);
+    // Safari (iPhone) solo reproduce videos si el servidor responde por rangos (206).
+    const rango = media && /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '');
+    if (rango && res.ok) {
+      const cuerpo = new Uint8Array(await res.arrayBuffer()), total = cuerpo.length;
+      let ini = rango[1] === '' ? Math.max(0, total - Number(rango[2])) : Number(rango[1]);
+      let fin = rango[1] !== '' && rango[2] !== '' ? Math.min(Number(rango[2]), total - 1) : total - 1;
+      if (ini > fin || ini >= total) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${total}` } });
+      return new Response(request.method === 'HEAD' ? null : cuerpo.slice(ini, fin + 1), { status: 206, headers: {
+        'content-type': res.headers.get('content-type') || 'video/mp4', 'content-range': `bytes ${ini}-${fin}/${total}`,
+        'content-length': String(fin - ini + 1), 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' } });
+    }
     const headers = new Headers(res.headers);
     headers.set('x-content-type-options', 'nosniff');
     // La página del pedido es privada: sin indexar y sin mandar la URL a otros sitios.
@@ -34,6 +45,7 @@ export default {
     if (page === '/edicion/p/') headers.set('x-robots-tag', 'noindex, nofollow');
     // Páginas y scripts siempre se revalidan: tras un despliegue nunca se mezclan versiones.
     headers.set('cache-control', media ? 'public, max-age=86400' : 'public, max-age=0, must-revalidate');
+    if (media) headers.set('accept-ranges', 'bytes');
     return new Response(res.body, { status: res.status, headers });
   },
 };
