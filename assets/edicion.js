@@ -54,7 +54,14 @@ async function checkPending() {
   }
 }
 
+// Meta: qué página de edición es (portada general, creadoras o negocios).
+const PAGINA = /\/edicion\/crecer/.test(location.pathname) ? 'crecer' : /\/edicion\/negocio/.test(location.pathname) ? 'negocio' : 'general';
+if (!TEST_CODE) window.fbq?.('track', 'ViewContent', { content_name: `Edición ${PAGINA}`, content_category: 'edicion',
+  content_ids: Object.keys(EDICION_PACKS).map(n => `edicion_${n}`), content_type: 'product', currency: 'MXN', value: EDICION_PACKS[1].price });
+
 async function start(videos) {
+  if (!TEST_CODE) window.fbq?.('track', 'InitiateCheckout', { content_name: `Edición ${videos} video${videos > 1 ? 's' : ''}`, content_category: 'edicion',
+    content_ids: [`edicion_${videos}`], content_type: 'product', num_items: videos, currency: 'MXN', value: EDICION_PACKS[videos].price });
   const provider = mpOnly() || config.mercadoPago ? 'mercadopago' : 'stripe';
   const buttons = [...document.querySelectorAll('[data-start-videos]')];
   buttons.forEach(b => { b.disabled = true; }); setStatus('Abriendo el pago seguro…');

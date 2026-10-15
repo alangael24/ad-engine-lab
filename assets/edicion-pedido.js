@@ -61,6 +61,7 @@ async function refresh() {
   const { order, versions, pack } = await api('GET');
   state.order = order; state.versions = versions;
   renderPack(pack || []);
+  trackPurchase();
   render();
   schedule();
 }
@@ -346,11 +347,23 @@ addEventListener('visibilitychange', () => { if (!document.hidden && state.order
 addEventListener('hashchange', () => { if (/[#&]t=/.test(location.hash)) location.reload(); });
 setupVoice();
 
+// Meta: una compra por pedido pagado, al volver de Stripe o de Mercado Pago o al abrirlo cuando OXXO ya se acreditó.
+// Los videos extra de un paquete (monto 0) y los pedidos de prueba de $10 no cuentan. eventID evita duplicados.
+function trackPurchase() {
+  const o = state.order;
+  if (!o || o.status === 'awaiting_payment' || !(o.amountMxn >= 100) || o.packIndex > 1) return;
+  if (o.paidAt && Date.now() - Date.parse(o.paidAt) > 7 * 864e5) return;
+  const key = `ed-compra:${o.id}`;
+  try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch { /* sin almacenamiento: eventID evita el duplicado */ }
+  window.fbq?.('track', 'Purchase', { content_category: 'edicion', content_ids: [`edicion_${o.packSize || 1}`], content_type: 'product',
+    num_items: o.packSize || 1, currency: 'MXN', value: o.amountMxn }, { eventID: `edicion-${o.id}` });
+}
+
 try {
   if (!/^[0-9a-f-]{36}$/.test(orderId || '')) throw new Error('Este enlace no es válido.');
   await resolveToken();
   await refresh();
-  if (params.get('s')) window.fbq?.('track', 'Purchase', { currency: 'MXN', value: state.order.amountMxn });
+  trackPurchase();
 } catch (error) {
   $('[data-title]').textContent = 'No encontramos tu pedido';
   $('[data-lead]').textContent = error.status === 404 ? 'Abre el enlace privado de tu pedido (el que copiaste) desde el navegador donde pagaste.' : error.message;
