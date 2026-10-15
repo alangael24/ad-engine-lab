@@ -9,7 +9,9 @@ const ASSETS = new Set(EDICION_ASSETS.map(f => `/assets/${f}`));
 const PAGES = { '/edicion': '/edicion/', '/edicion/': '/edicion/', '/edicion/index.html': '/edicion/',
   '/edicion/p': '/edicion/p/', '/edicion/p/': '/edicion/p/', '/edicion/p/index.html': '/edicion/p/',
   // Página del anuncio "de esto a esto" (mismo pago y contenido real que la portada).
-  '/edicion/crecer': '/edicion/crecer/', '/edicion/crecer/': '/edicion/crecer/', '/edicion/crecer/index.html': '/edicion/crecer/' };
+  '/edicion/crecer': '/edicion/crecer/', '/edicion/crecer/': '/edicion/crecer/', '/edicion/crecer/index.html': '/edicion/crecer/',
+  // Página para negocios (resultado de Lidia Day Spa).
+  '/edicion/negocio': '/edicion/negocio/', '/edicion/negocio/': '/edicion/negocio/', '/edicion/negocio/index.html': '/edicion/negocio/' };
 
 export default {
   async fetch(request, env, ctx) {
