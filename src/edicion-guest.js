@@ -3,7 +3,7 @@ import { ApiError, rpc, UUID } from './generations.js';
 import { signed } from './studio.js';
 import { applyEdicionPayment } from './edicion-payment.js';
 import { asSession, createPreference, mercadoPagoEnabled, MP_PREFIX, paymentById } from './edicion-mercadopago.js';
-import { EDICION_PLANS, MAX_INSTRUCTIONS, MAX_NAMES, MAX_PARTS, MAX_REVISION_REQUEST, MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS,
+import { EDICION_PACKS, EDICION_PLANS, MAX_INSTRUCTIONS, MAX_NAMES, MAX_PARTS, MAX_REVISION_REQUEST, MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS,
   PART_BYTES, referenceUrl } from '../assets/edicion-plans.js';
 
 // Pedido sin cuenta: se paga primero y todo lo demás pasa en /edicion/p/?o=<pedido>#t=<llave>.
@@ -42,7 +42,8 @@ export function publicGuestOrder(o) {
     referenceName: o.reference_upload?.name ?? null, sourceName: o.source_upload?.name ?? null,
     instructions: o.instructions, names: o.names ?? '', note: o.result_note, createdAt: o.created_at, paidAt: o.paid_at,
     materialAt: o.material_at ?? null, version: o.result_version ?? 1, revisionsUsed: o.revisions_used ?? 0,
-    revisionsMax: EDICION_PLANS[o.plan]?.revisions ?? 0, revisionStatus: o.revision_status ?? null };
+    revisionsMax: EDICION_PLANS[o.plan]?.revisions ?? 0, revisionStatus: o.revision_status ?? null,
+    packId: (o.pack_size ?? 1) > 1 ? (o.pack_id || o.id) : null, packSize: o.pack_size ?? 1, packIndex: o.pack_index ?? 1 };
 }
 
 // Valida lo que el navegador dice haber subido contra lo que realmente hay en el bucket.
@@ -70,17 +71,25 @@ async function storedParts(db, orderId, kind) {
 
 async function row(db, orderId, hash) {
   if (!UUID.test(orderId || '')) throw new ApiError('EDICION_NOT_FOUND');
-  const { data, error } = await db.from('edicion_orders').select('*').eq('id', orderId).eq('access_hash', hash).maybeSingle();
+  const { data, error } = await db.from('edicion_orders').select('*').eq('id', orderId).maybeSingle();
   if (error) throw error;
-  if (!data) throw new ApiError('EDICION_NOT_FOUND');
-  return data;
+  if (data?.access_hash === hash) return data;
+  // Video de un paquete: se abre con la llave del pedido principal.
+  if (data?.pack_id) {
+    const lead = await db.from('edicion_orders').select('id').eq('id', data.pack_id).eq('access_hash', hash).maybeSingle();
+    if (lead.error) throw lead.error;
+    if (lead.data) return data;
+  }
+  throw new ApiError('EDICION_NOT_FOUND');
 }
 
 export async function getGuest(context, url, { enabled, reconcile }) {
   const db = getSupabaseAdmin(context.env);
   const hash = await tokenHash(context.request.headers.get('x-edicion-token'));
   let o = await row(db, url.searchParams.get('o'), hash);
-  if (enabled && await reconcile(db, [o])) o = await row(db, o.id, hash);
+  // Un video hijo se paga con el pedido principal: se confirma consultando el pago de ese.
+  const payer = o.pack_id && o.status === 'awaiting_payment' ? await row(db, o.pack_id, hash) : o;
+  if (enabled && await reconcile(db, [payer])) o = await row(db, o.id, hash);
   const versions = o.status === 'delivered' ? await rpc(db, 'edicion_guest', { p_action: 'versions', p_id: o.id, p_hash: hash, p_data: {} }) : [];
   if (url.searchParams.has('video')) {
     const want = Number(url.searchParams.get('version') || o.result_version || 1);
@@ -88,7 +97,9 @@ export async function getGuest(context, url, { enabled, reconcile }) {
     if (!v) throw new ApiError('EDICION_NOT_READY');
     return json({ url: await signed(db, 'studio-media', v.path, url.searchParams.has('download')) });
   }
-  return json({ order: publicGuestOrder(o), versions: versions.map(v => ({ version: v.version, request: v.request })) });
+  const pack = (o.pack_size ?? 1) > 1 ? (await rpc(db, 'edicion_guest', { p_action: 'pack', p_id: o.id, p_hash: hash, p_data: {} }))
+    .map(x => ({ id: x.id, status: x.status, index: x.packIndex })) : [];
+  return json({ order: publicGuestOrder(o), versions: versions.map(v => ({ version: v.version, request: v.request })), pack });
 }
 
 export async function postGuest(context, body, { enabled, stripeClient, reconcile }) {
@@ -99,12 +110,13 @@ export async function postGuest(context, body, { enabled, stripeClient, reconcil
 
   if (body.action === 'start') {
     if (!enabled) throw new ApiError('EDICION_DISABLED');
-    const base = EDICION_PLANS[body.plan];
-    if (!base) throw new ApiError('EDICION_INVALID');
+    const base = EDICION_PLANS[body.plan], pack = EDICION_PACKS[body.videos ?? 1];
+    if (!base || !pack) throw new ApiError('EDICION_INVALID');
     // Pedido de prueba con cobro real mínimo ($10 MXN): solo con Mercado Pago y el código secreto del Worker.
     const test = body.provider === 'mercadopago' && String(context.env.EDICION_TEST_CODE || '').length >= 16 && body.testCode === context.env.EDICION_TEST_CODE;
-    const plan = test ? { ...base, price: TEST_PRICE_MXN, name: `${base.name} (prueba)` } : base;
-    const order = await call('create', { plan: plan.code, amountMxn: plan.price });
+    const name = `${base.name}${pack.videos > 1 ? ` · paquete de ${pack.videos} videos` : ''}${test ? ' (prueba)' : ''}`;
+    const plan = { ...base, name, price: test ? TEST_PRICE_MXN : pack.price };
+    const order = await call('create', { plan: plan.code, amountMxn: plan.price, videos: pack.videos });
     if (order.status !== 'awaiting_payment') return json({ order }, 200);
     const appUrl = String(context.env.APP_URL || 'https://creativerushai.com').replace(/\/$/, '');
     if (body.provider === 'mercadopago') {

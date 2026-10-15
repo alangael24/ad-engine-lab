@@ -43,10 +43,24 @@ async function resolveToken() {
   history.replaceState(null, '', `/edicion/p/?o=${orderId}`); // la llave no se queda visible en la barra
 }
 
+// ---------- Paquete: un enlace para todos sus videos ----------
+const PACK_STATUS = { awaiting_payment: 'Pago pendiente', awaiting_material: 'Falta tu material', paid: 'En cola', processing: 'Editando',
+  delivered: 'Listo', failed: 'En revisión', canceled: 'Cancelado' };
+function renderPack(pack) {
+  const nav = $('[data-pack]');
+  nav.hidden = pack.length < 2;
+  if (nav.hidden) return;
+  // Los videos del paquete se abren con la misma llave: se guardan para poder ir de uno a otro.
+  for (const v of pack) rememberOrder({ id: v.id, token: state.token, pending: false, packIndex: v.index, videos: pack.length });
+  nav.innerHTML = `<span>Tu paquete de ${pack.length} videos</span>` + pack.map(v => `<a href="/edicion/p/?o=${v.id}"${v.id === orderId ? ' aria-current="page"' : ''}>
+    Video ${v.index}<small>${PACK_STATUS[v.status] || ''}</small></a>`).join('');
+}
+
 // ---------- Estado y render ----------
 async function refresh() {
-  const { order, versions } = await api('GET');
+  const { order, versions, pack } = await api('GET');
   state.order = order; state.versions = versions;
+  renderPack(pack || []);
   render();
   schedule();
 }

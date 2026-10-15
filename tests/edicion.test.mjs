@@ -15,6 +15,7 @@ import { getSupabaseAdmin } from '../src/backend.js';
 const migration = new URL('../supabase/migrations/20261014030000_edicion_orders.sql', import.meta.url);
 const revisions = new URL('../supabase/migrations/20261014040000_edicion_revisions.sql', import.meta.url);
 const pagoPrimero = new URL('../supabase/migrations/20261014050000_edicion_pago_primero.sql', import.meta.url);
+const paquetes = new URL('../supabase/migrations/20261015010000_edicion_paquetes.sql', import.meta.url);
 const env = { SUPABASE_URL: 'http://supabase.test', SUPABASE_SERVICE_ROLE_KEY: 'test-server-key', EDICION_ENABLED: 'true',
   STRIPE_SECRET_KEY: 'sk_test_only', STRIPE_WEBHOOK_SECRET: 'whsec_test_only', APP_URL: 'https://app.test',
   EDICION_WORKER_TOKEN: 'local-edicion-worker-secret-not-a-real-key-123', MP_ACCESS_TOKEN: 'TEST-mp-token-only', EDICION_TEST_CODE: 'codigo-de-prueba-0123456789' };
@@ -23,7 +24,7 @@ const stripeSessions = new Map();
 const mpCalls = [], mpPayments = [];
 
 before(async () => {
-  db = await database(); await db.exec(await readFile(migration, 'utf8')); await db.exec(await readFile(revisions, 'utf8')); await db.exec(await readFile(pagoPrimero, 'utf8'));
+  db = await database(); await db.exec(await readFile(migration, 'utf8')); await db.exec(await readFile(revisions, 'utf8')); await db.exec(await readFile(pagoPrimero, 'utf8')); await db.exec(await readFile(paquetes, 'utf8'));
   stub = mockSupabase(db); originalFetch = globalThis.fetch; stripeCalls = [];
   // Stripe no se contacta en tests: se responde una sesión de Checkout falsa y se registra la petición.
   globalThis.fetch = async (input, options = {}) => {
@@ -83,7 +84,7 @@ test('validación: solo enlaces https de redes conocidas y precio del servidor',
     assert.throws(() => validateOrder(bad), /EDICION_INVALID/);
   }
   const p = checkoutParams({ id: body.orderId }, EDICION_PLANS.pro, { id: 'u', email: 'a@b.c' }, 'https://app.test');
-  assert.equal(p.line_items[0].price_data.unit_amount, 39900);
+  assert.equal(p.line_items[0].price_data.unit_amount, 50000);
   assert.equal(p.metadata.kind, 'edicion');
 });
 
@@ -100,10 +101,10 @@ test('flujo completo: pedido → Stripe Checkout → webhook → cola → worker
   const created = await edicion.onRequestPost(ctx('/api/edicion', 'alice', 'POST', body));
   assert.equal(created.status, 201);
   const { order, checkoutUrl } = await created.json();
-  assert.equal(order.status, 'awaiting_payment'); assert.equal(order.amountMxn, 399);
+  assert.equal(order.status, 'awaiting_payment'); assert.equal(order.amountMxn, 500);
   assert.match(checkoutUrl, /^https:\/\/checkout\.stripe\.test\//);
   const call0 = stripeCalls.at(-1);
-  assert.equal(call0.body.get('line_items[0][price_data][unit_amount]'), '39900');
+  assert.equal(call0.body.get('line_items[0][price_data][unit_amount]'), '50000');
   assert.equal(call0.body.get('line_items[0][price_data][currency]'), 'mxn');
   assert.equal(call0.body.get('metadata[kind]'), 'edicion');
   assert.equal(call0.idempotency, `edicion-${orderId}`);
@@ -115,7 +116,7 @@ test('flujo completo: pedido → Stripe Checkout → webhook → cola → worker
   assert.equal((await (await runWorker({ action: 'claim' })).json()).job, null);
 
   const sessionId = (await db.query('select checkout_session_id from edicion_orders where id=$1', [orderId])).rows[0].checkout_session_id;
-  const session = { id: sessionId, object: 'checkout.session', payment_status: 'paid', amount_total: 39900, currency: 'mxn', metadata: { kind: 'edicion', order_id: orderId } };
+  const session = { id: sessionId, object: 'checkout.session', payment_status: 'paid', amount_total: 50000, currency: 'mxn', metadata: { kind: 'edicion', order_id: orderId } };
   // Monto alterado: no se encola.
   assert.equal((await signedEvent({ ...session, amount_total: 100 })).status, 500);
   const paid = await signedEvent(session, 'evt_paid_1');
@@ -321,7 +322,7 @@ test('sin cuenta: pagar primero, subir por partes, enviar, entregar, cambios y r
   const call0 = stripeCalls.at(-1);
   assert.equal(call0.body.get('success_url'), `https://app.test/edicion/p/?o=${orderId}&s={CHECKOUT_SESSION_ID}`);
   assert.equal(call0.body.get('customer_email'), null);
-  assert.equal(call0.body.get('line_items[0][price_data][unit_amount]'), '39900');
+  assert.equal(call0.body.get('line_items[0][price_data][unit_amount]'), '50000');
   assert.equal((await post({ action: 'start', plan: 'pro' })).status, 201, 'reintento idempotente');
   assert.equal((await post({ action: 'start', plan: 'pro' }, newToken())).status, 409, 'otra llave no toma el pedido');
 
@@ -415,13 +416,13 @@ test('Mercado Pago: Checkout Pro, pago confirmado consultando la API, OXXO pendi
   assert.equal(pref.body.back_urls.success, `https://app.test/edicion/p/?o=${orderId}&mp=1`);
 
   // OXXO pendiente: no hay pago aprobado, el pedido sigue esperando.
-  mpPayments.push({ id: 900001, status: 'pending', external_reference: orderId, transaction_amount: 399, currency_id: 'MXN' });
+  mpPayments.push({ id: 900001, status: 'pending', external_reference: orderId, transaction_amount: 500, currency_id: 'MXN' });
   assert.equal((await (await get()).json()).order.status, 'awaiting_payment');
   // Un pago aprobado de otro monto no se acepta.
   const otro = crypto.randomUUID();
   mpPayments.push({ id: 900002, status: 'approved', external_reference: otro, transaction_amount: 1, currency_id: 'MXN' });
   // Se acredita: al consultar, el pedido pasa a esperar el material con el correo del pagador.
-  mpPayments.push({ id: 900003, status: 'approved', external_reference: orderId, transaction_amount: 399, currency_id: 'MXN', payer: { email: 'mp@correo.test' } });
+  mpPayments.push({ id: 900003, status: 'approved', external_reference: orderId, transaction_amount: 500, currency_id: 'MXN', payer: { email: 'mp@correo.test' } });
   assert.equal((await (await get()).json()).order.status, 'awaiting_material');
   const row = (await db.query('select checkout_session_id, email from edicion_orders where id=$1', [orderId])).rows[0];
   assert.deepEqual([row.checkout_session_id, row.email], ['mp_900003', 'mp@correo.test']);
@@ -444,11 +445,49 @@ test('pedido de prueba: $10 MXN solo con el código secreto; sin código o con u
       headers: { 'x-edicion-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'start', orderId, plan: 'pro', ...extra }) }) });
     assert.equal(r.status, 201);
     return (await db.query('select amount_mxn from edicion_orders where id=$1', [orderId])).rows[0].amount_mxn; };
-  assert.equal(await start({ testCode: 'codigo-de-prueba-0123456789' }), 399, 'con tarjeta (Stripe) no hay precio de prueba');
-  assert.equal(stripeCalls.at(-1).body.get('line_items[0][price_data][unit_amount]'), '39900');
+  assert.equal(await start({ testCode: 'codigo-de-prueba-0123456789' }), 500, 'con tarjeta (Stripe) no hay precio de prueba');
+  assert.equal(stripeCalls.at(-1).body.get('line_items[0][price_data][unit_amount]'), '50000');
   assert.equal(await start({ testCode: 'codigo-de-prueba-0123456789', provider: 'mercadopago' }), 10);
   assert.equal(mpCalls.findLast(c => c.path === '/checkout/preferences').body.items[0].unit_price, 10);
-  assert.equal(await start({ testCode: 'otro-codigo-falso-000000', provider: 'mercadopago' }), 399);
-  assert.equal(await start({}), 399);
-  assert.equal(await start({ testCode: '', provider: 'mercadopago' }, { ...env, EDICION_TEST_CODE: '' }), 399, 'sin código configurado no hay prueba');
+  assert.equal(await start({ testCode: 'otro-codigo-falso-000000', provider: 'mercadopago' }), 500);
+  assert.equal(await start({}), 500);
+  assert.equal(await start({ testCode: '', provider: 'mercadopago' }, { ...env, EDICION_TEST_CODE: '' }), 500, 'sin código configurado no hay prueba');
+});
+
+test('paquete de 3 videos: un pago de $1,000 activa los 3; cada video se abre con la misma llave y se edita por separado', async () => {
+  const newToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+  const token = newToken(), leadId = crypto.randomUUID();
+  const req = (resource, method = 'GET', body, t = token) => new Request(`https://app.test${resource}`, {
+    method, headers: { 'x-edicion-token': t, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const post = (id, body, t) => edicion.onRequestPost({ env, params: {}, request: req('/api/edicion', 'POST', { orderId: id, ...body }, t) });
+  const get = (id, t) => edicion.onRequestGet({ env, params: {}, request: req(`/api/edicion?o=${id}`, 'GET', undefined, t) });
+
+  assert.equal((await post(leadId, { action: 'start', plan: 'pro', videos: 2 })).status, 400, 'solo paquetes definidos');
+  assert.equal((await post(leadId, { action: 'start', plan: 'pro', videos: 3, provider: 'mercadopago' })).status, 201);
+  const pref = mpCalls.findLast(c => c.path === '/checkout/preferences').body;
+  assert.equal(pref.items[0].unit_price, 1000); assert.match(pref.items[0].title, /paquete de 3 videos/);
+
+  const first = await (await get(leadId)).json();
+  assert.equal(first.order.packSize, 3); assert.equal(first.pack.length, 3);
+  assert.deepEqual(first.pack.map(x => [x.index, x.status]), [[1, 'awaiting_payment'], [2, 'awaiting_payment'], [3, 'awaiting_payment']]);
+  const [, second, third] = first.pack.map(x => x.id);
+  assert.equal((await get(second, newToken())).status, 404, 'otra llave no abre los videos del paquete');
+  const rows = (await db.query('select amount_mxn, access_hash is null as sin_llave from edicion_orders where pack_id=$1 order by pack_index', [leadId])).rows;
+  assert.deepEqual(rows, [{ amount_mxn: 0, sin_llave: true }, { amount_mxn: 0, sin_llave: true }], 'el cobro completo vive en el principal');
+
+  // Abrir un video hijo confirma el pago del principal: se activan los 3.
+  mpPayments.push({ id: 910001, status: 'approved', external_reference: leadId, transaction_amount: 1000, currency_id: 'MXN', payer: { email: 'pack@correo.test' } });
+  const opened = await (await get(third)).json();
+  assert.equal(opened.order.status, 'awaiting_material'); assert.equal(opened.order.packIndex, 3);
+  assert.deepEqual(opened.pack.map(x => x.status), ['awaiting_material', 'awaiting_material', 'awaiting_material']);
+  assert.equal((await db.query('select count(*)::int as n from edicion_orders where pack_id=$1 and email=$2', [leadId, 'pack@correo.test'])).rows[0].n, 2);
+
+  // Cada video recibe su propio material y entra a la cola por su cuenta.
+  assert.equal((await post(second, { action: 'material', kind: 'reference', referenceUrl: 'https://www.tiktok.com/@a/video/2' })).status, 200);
+  assert.equal((await post(second, { action: 'submit' })).status, 400, 'falta su video');
+  assert.equal((await post(second, { action: 'start', plan: 'pro' })).status, 409, 'un video hijo no inicia otro cobro');
+  const recovered = newToken();
+  assert.equal((await post(leadId, { action: 'recover', paymentId: '910001' }, recovered)).status, 200);
+  assert.equal((await get(second, recovered)).status, 200, 'recuperar el principal recupera todo el paquete');
+  assert.equal((await get(second)).status, 404);
 });

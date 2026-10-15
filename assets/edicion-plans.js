@@ -7,7 +7,7 @@ export const EDICION_PLANS = Object.freeze({
     features: Object.freeze(['Cortes de silencios y ritmo', 'Subtítulos animados como la referencia', 'Corrección de color', '2 rondas de cambios']),
   }),
   pro: Object.freeze({
-    code: 'pro', name: 'Pro', price: 399, delivery: '24 h', highlight: true, regularPrice: 599, revisions: 3,
+    code: 'pro', name: 'Pro', price: 500, delivery: '24 h', highlight: true, revisions: 3,
     summary: 'Todo lo del Básico más motion graphics, efectos y sonido de la referencia.',
     features: Object.freeze(['Todo lo del plan Básico', 'Motion graphics y efectos de la referencia', 'Zooms, transiciones y efectos de sonido', '3 rondas de cambios']),
   }),
@@ -16,6 +16,12 @@ export const EDICION_PLANS = Object.freeze({
     summary: 'Edición desde cero tipo motion graphics completo, con objetos 3D generados.',
     features: Object.freeze(['Todo lo del plan Pro', 'Escenas y objetos 3D generados para tu video', 'Motion graphics de punta a punta', '5 rondas de cambios']),
   }),
+});
+
+// Paquetes de la página sin cuenta: un pago, varios videos (cada uno con edición Pro y sus rondas de cambios).
+export const EDICION_PACKS = Object.freeze({
+  1: Object.freeze({ videos: 1, price: 500 }),
+  3: Object.freeze({ videos: 3, price: 1000 }),
 });
 
 export const MAX_INSTRUCTIONS = 1500;

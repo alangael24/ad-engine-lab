@@ -96,6 +96,19 @@ h1 { margin: 0 0 22px; text-align: center; font-family: "Iowan Old Style", "Pala
 .ed-card h2, .ed-step h2, .ed-changes h2 { margin: 0; font-size: 1.05rem; font-weight: 650; }
 .ed-card-price { margin: 0; font-size: 1.05rem; }
 .ed-card-price s { color: var(--muted); font-size: 0.9rem; }
+.ed-packs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ed-packs button { display: grid; gap: 2px; padding: 12px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--box); color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; }
+.ed-packs button[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(240, 24, 166, 0.12); }
+.ed-packs b { font-weight: 650; }
+.ed-packs small { color: var(--muted); font-size: 0.8rem; }
+.ed-packs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ed-pack { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 4px; }
+.ed-pack > span { color: var(--muted); font-size: 0.85rem; width: 100%; }
+.ed-pack a { display: grid; gap: 1px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--box); color: var(--text);
+  text-decoration: none; font-size: 0.9rem; font-weight: 600; }
+.ed-pack a small { color: var(--muted); font-weight: 400; font-size: 0.75rem; }
+.ed-pack a[aria-current="page"] { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(240, 24, 166, 0.12); }
 .ed-features { display: grid; gap: 6px; margin: 0; padding: 0 0 0 18px; color: var(--muted); font-size: 0.95rem; }
 .ed-cta { display: block; width: 100%; padding: 14px 18px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font: inherit;
   font-weight: 650; font-size: 1.02rem; text-align: center; text-decoration: none; cursor: pointer; }
