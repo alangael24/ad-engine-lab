@@ -2,6 +2,7 @@ import {mkdir,writeFile,readFile,stat,rename,rm,readdir,utimes} from 'node:fs/pr
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {command,probe,subtitles} from './studio-renderer.mjs';
+import {healClipVibrationIfNeeded} from './video-devibrate.mjs';
 import {validateSimpleEdit} from '../assets/simple-edit.js';
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const filterPath=p=>p.replaceAll('\\','\\\\').replaceAll("'","'\\''").replaceAll(':','\\:');
@@ -40,22 +41,23 @@ export async function sourceBoards(scenes,directory,{signal}={}){
 export async function prepareSimpleSources({root,project,shots,narration,words,signal}){
  await mkdir(root,{recursive:true});
  const scenes=project.data.scenes||[];let end=0;
- if(!scenes.length||scenes.length>24)throw Error('EDITORIAL_SCENES');
+ if(!scenes.length||scenes.length>75)throw Error('EDITORIAL_SCENES');
  const sourceWords=words.filter(w=>!w.type||w.type==='word');
- if(!sourceWords.length||sourceWords.length>600||sourceWords.some((w,i)=>typeof w.text!=='string'||!Number.isFinite(w.start)||!Number.isFinite(w.end)||w.start<0||w.end<w.start||(i&&w.start<sourceWords[i-1].start)))throw Error('EDITORIAL_WORDS');
+ if(!sourceWords.length||sourceWords.length>1500||sourceWords.some((w,i)=>typeof w.text!=='string'||!Number.isFinite(w.start)||!Number.isFinite(w.end)||w.start<0||w.end<w.start||(i&&w.start<sourceWords[i-1].start)))throw Error('EDITORIAL_WORDS');
  const mapped=[],local=[];
  const audio=await probe(narration,{signal}),audioDuration=Number(audio.format.duration);
  if(!audio.streams.some(x=>x.codec_type==='audio'))throw Error('EDITORIAL_AUDIO');
  for(const [i,s] of scenes.entries()){
   const duration=s.end-s.start,from=s.narrationStart??s.start,shot=shots.find(x=>x.sceneId===s.id);
-  if(!shot||Math.abs(s.start-end)>.025||duration<.5||duration>15||s.end>120||!Number.isFinite(from)||from<0||from+duration>audioDuration+.15)throw Error('EDITORIAL_SCENES');
+  if(!shot||Math.abs(s.start-end)>.025||duration<.5||duration>15||s.end>300||!Number.isFinite(from)||from<0||from+duration>audioDuration+.15)throw Error('EDITORIAL_SCENES');
   const meta=await probe(shot.path,{signal});
   if(!meta.streams.some(x=>x.codec_type==='video')||Number(meta.format.duration)<duration-.025)throw Error('EDITORIAL_CLIP_SHORT');
+  const healed=await healClipVibrationIfNeeded(resolve(shot.path),resolve(root,`healed-${i+1}.mp4`)).catch(()=>({path:resolve(shot.path)}));
   const sceneWords=sourceWords.filter(w=>w.start>=from-.015&&w.start<from+duration-.015).map(w=>({...w,start:w.start-from+s.start,end:w.end-from+s.start}));
   // H3 files can contain an extra final frame. The API still fences edits to
   // the registered duration: do not offer the model a longer source window.
   const sourceDuration=Math.min(Number(meta.format.duration),s.sourceDuration??s.media?.duration??Number(meta.format.duration));
-  mapped.push(...sceneWords);local.push({...s,sourceDuration,path:resolve(shot.path),number:i+1,source:'S'+String(i+1).padStart(2,'0'),frames:Math.round(s.end*24)-Math.round(s.start*24)});end=s.end;
+  mapped.push(...sceneWords);local.push({...s,sourceDuration,path:healed.path,number:i+1,source:'S'+String(i+1).padStart(2,'0'),frames:Math.round(s.end*24)-Math.round(s.start*24)});end=s.end;
  }
  const norm=s=>(s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).join(' ');
  if(norm(mapped.map(x=>x.text).join(' '))!==norm(project.data.scriptDraft)||mapped.some(w=>w.end>end+.05))throw Error('EDITORIAL_SCRIPT_COVERAGE');
@@ -80,7 +82,7 @@ export async function renderSimpleAd({edl,scenes,words,narration,duration,root,c
   const s=scenes.find(s=>s.source===r.source);if(!hashes.has(s.path))hashes.set(s.path,digest(await readFile(s.path)));
   const key=digest(JSON.stringify({version:2,namespace:cacheNamespace,in:r.in,out:r.out,frames:r.frames,crop:r.crop,w,h,sha256:hashes.get(s.path)})),p=resolve(cache,key+'.mp4');
   if(!(await stat(p).catch(()=>null))){
-   const rate=r.frames/24/(r.out-r.in),vf=`trim=start=${r.in}:end=${r.out},setpts=(PTS-STARTPTS)*${rate},fps=24,scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},crop=iw/${r.crop}:ih/${r.crop},scale=${w}:${h},setsar=1,tpad=stop_mode=clone:stop_duration=0.05,format=yuv420p`;
+   const rate=r.frames/24/(r.out-r.in),interp=rate>1.002?'minterpolate=fps=24:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1':'fps=24',vf=`trim=start=${r.in}:end=${r.out},setpts=(PTS-STARTPTS)*${rate},${interp},scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},crop=iw/${r.crop}:ih/${r.crop},scale=${w}:${h},setsar=1,tpad=stop_mode=clone:stop_duration=0.05,format=yuv420p`;
    const pending=resolve(cache,`${key}.${crypto.randomUUID()}.tmp.mp4`);
    try{await command('ffmpeg',['-v','error','-y','-protocol_whitelist','file,pipe','-i',s.path,'-an','-vf',vf,'-frames:v',String(r.frames),'-c:v','libx264','-threads','2','-preset','veryfast','-crf','20','-video_track_timescale','12288',pending],{signal});
     const m=await probe(pending,{signal});if(Math.abs(Number(m.format.duration)-r.frames/24)>.025)throw Error('EDITORIAL_SEGMENT_DURATION');await rename(pending,p);reuse.encoded++;
@@ -93,7 +95,7 @@ export async function renderSimpleAd({edl,scenes,words,narration,duration,root,c
  await writeFile(ass,wordCaptions(edl,words,w,h,scenes));
  await command('ffmpeg',['-v','error','-y','-f','concat','-safe','0','-i',list,'-c','copy',picture],{signal});
  await command('ffmpeg',['-v','error','-y','-i',picture,'-i',narration,'-map','0:v:0','-map','1:a:0','-vf',`ass=filename='${filterPath(ass)}'`,'-af','apad=pad_dur=0.05','-t',String(duration),'-c:v','libx264','-threads','2','-preset','veryfast','-crf','20','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',final],{signal});
- const meta=await probe(final,{signal});if(Math.abs(Number(meta.format.duration)-duration)>.06||!meta.streams.some(x=>x.codec_type==='audio')||(await stat(final)).size>52428800)throw Error('EDITORIAL_RENDER_INVALID');
+ const meta=await probe(final,{signal});if(Math.abs(Number(meta.format.duration)-duration)>.06||!meta.streams.some(x=>x.codec_type==='audio')||(await stat(final)).size>157286400)throw Error('EDITORIAL_RENDER_INVALID');
  await command('ffmpeg',['-v','error','-i',final,'-f','null','-'],{signal});
  return {path:final,sha256:digest(await readFile(final)),meta,reuse};
 }

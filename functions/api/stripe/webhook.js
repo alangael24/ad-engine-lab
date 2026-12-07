@@ -2,6 +2,7 @@ import Stripe from "stripe";
 import {fulfillGuest} from '../../../src/gift-guest.js';
 import {
   PLAN_BY_PAYMENT_LINK,
+  SUBSCRIPTION_PLAN_BY_PRICE_ID,
   getPaymentLinkId,
   getSupabaseAdmin,
   isExistingUserError,
@@ -14,7 +15,49 @@ const HANDLED_EVENTS = new Set([
   "checkout.session.completed",
   "checkout.session.async_payment_succeeded",
   "checkout.session.async_payment_failed",
+  "invoice.paid",
 ]);
+
+function extractInvoicePriceIds(invoice) {
+  const lines = Array.isArray(invoice?.lines?.data) ? invoice.lines.data : [];
+  const ids = [];
+  for (const line of lines) {
+    const candidates = [
+      line?.pricing?.price_details?.price,
+      typeof line?.price === "string" ? line.price : line?.price?.id,
+      typeof line?.plan === "string" ? line.plan : line?.plan?.id,
+    ];
+    for (const id of candidates) {
+      if (typeof id === "string" && id.startsWith("price_")) ids.push(id);
+    }
+  }
+  return ids;
+}
+
+async function grantSubscriptionRenewal(supabase, event, invoice, plan, env) {
+  if (invoice.status !== "paid" || String(invoice.currency || "").toLowerCase() !== "mxn" || invoice.amount_paid !== plan.amount * 100) {
+    throw new Error("Subscription renewal invoice does not match the fixed price and currency.");
+  }
+  const email = normalizeEmail(invoice.customer_email);
+  if (!email) throw new Error("La factura de renovación no contiene un correo de cliente.");
+  const customerId = typeof invoice.customer === "string" ? invoice.customer : invoice.customer?.id || null;
+  const appUrl = String(env.APP_URL || "https://creativerushai.com").replace(/\/$/, "");
+  await ensureAccount(supabase, email, `${appUrl}${plan.destination || "/estudio/nuevo/"}`);
+
+  const { data, error } = await supabase.rpc("apply_video_seconds_purchase", {
+    p_event_id: event.id,
+    p_checkout_session_id: invoice.id,
+    p_payment_link_id: plan.paymentLinkId,
+    p_email: email,
+    p_stripe_customer_id: customerId,
+    p_plan_code: plan.code,
+    p_amount_total: invoice.amount_paid,
+    p_currency: "mxn",
+    p_payment_status: "paid",
+  });
+  if (error) throw error;
+  return data;
+}
 
 function validateEnvironment(env) {
   const missing = [
@@ -51,7 +94,7 @@ async function grantPurchase(supabase, event, session, plan, paymentLinkId, env)
 
   const customerId = typeof session.customer === "string" ? session.customer : session.customer?.id || null;
   const appUrl = String(env.APP_URL || "https://creativerushai.com").replace(/\/$/, "");
-  await ensureAccount(supabase, email, `${appUrl}${plan.destination||(plan.videoSeconds?'/anuncios-lab/':'/herramienta/')}`);
+  await ensureAccount(supabase, email, `${appUrl}${plan.destination||(plan.videoSeconds?'/estudio/nuevo/':'/herramienta/')}`);
 
   if(plan.videoSeconds){
     const {data,error}=await supabase.rpc('apply_video_seconds_purchase',{
@@ -101,6 +144,19 @@ export async function onRequestPost({ request, env }) {
     );
 
     if (!HANDLED_EVENTS.has(event.type)) return json({ received: true, ignored: true });
+
+    if (event.type === "invoice.paid") {
+      const invoice = event.data.object;
+      // Month 1 is credited by checkout.session.completed; invoice.paid only credits recurring cycles.
+      if (invoice?.billing_reason !== "subscription_cycle") {
+        return json({ received: true, ignored: true, reason: "non_cycle_invoice" });
+      }
+      const priceIds = extractInvoicePriceIds(invoice);
+      const plan = priceIds.map((id) => SUBSCRIPTION_PLAN_BY_PRICE_ID[id]).find(Boolean);
+      if (!plan) return json({ received: true, ignored: true, reason: "unknown_subscription_price" });
+      const result = await grantSubscriptionRenewal(getSupabaseAdmin(env), event, invoice, plan, env);
+      return json({ received: true, applied: Boolean(result?.applied) });
+    }
 
     const session = event.data.object;
     if (event.type === "checkout.session.async_payment_failed") {

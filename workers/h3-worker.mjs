@@ -155,9 +155,13 @@ export async function main() {
   if(process.env.H3_SERVERLESS_ENDPOINT_ID&&!process.env.RUNPOD_CONTROL_API_KEY)throw Error('H3_SHUTDOWN_CREDENTIAL_REQUIRED');
   const api = createApi({ appUrl:process.env.CREATIVE_RUSH_URL, token:process.env.GENERATION_WORKER_TOKEN,
     workerId:workerInstanceId(process.env.H3_WORKER_ID) });
+  const maxWorkers = Number(process.env.H3_SERVERLESS_MAX_WORKERS || 3);
   const adapter = process.env.H3_SERVERLESS_ENDPOINT_ID
-    ? new H3ServerlessAdapter({endpointId:process.env.H3_SERVERLESS_ENDPOINT_ID,apiKey:process.env.RUNPOD_SERVERLESS_API_KEY,controlApiKey:process.env.RUNPOD_CONTROL_API_KEY,autoWake:true})
+    ? new H3ServerlessAdapter({endpointId:process.env.H3_SERVERLESS_ENDPOINT_ID,apiKey:process.env.RUNPOD_SERVERLESS_API_KEY,controlApiKey:process.env.RUNPOD_CONTROL_API_KEY,autoWake:true,maxWorkers})
     : new H3Adapter(process.env.COMFY_URL || 'http://127.0.0.1:8188');
+  const fallbackAdapter = process.env.H3_SERVERLESS_FALLBACK_ENDPOINT_ID
+    ? new H3ServerlessAdapter({endpointId:process.env.H3_SERVERLESS_FALLBACK_ENDPOINT_ID,apiKey:process.env.RUNPOD_SERVERLESS_API_KEY,controlApiKey:process.env.RUNPOD_CONTROL_API_KEY,autoWake:true,maxWorkers})
+    : null;
   let stopping = false;
   for (const signal of ['SIGINT','SIGTERM']) process.on(signal, () => { stopping = true; });
   while (!stopping) {
@@ -165,9 +169,20 @@ export async function main() {
       await api('sweep');
       // Cleanup must still run when an unhealthy endpoint fails ready().
       if(adapter.directUpload)await shutdownIdleEndpoint(api,adapter);
-      const {job}=await claimReadyJob(api,adapter);
+      if(fallbackAdapter?.directUpload)await shutdownIdleEndpoint(api,fallbackAdapter).catch(()=>{});
+      let activeAdapter = adapter;
+      let claimed;
+      try {
+        claimed = await claimReadyJob(api, adapter);
+      } catch (err) {
+        if (!fallbackAdapter) throw err;
+        console.warn(JSON.stringify({event:'h3_serverless_fallback',reason:err?.message||'primary_unavailable'}));
+        activeAdapter = fallbackAdapter;
+        claimed = await claimReadyJob(api, fallbackAdapter);
+      }
+      const {job} = claimed;
       if (job) {
-        const outcome=await processJob(job, api, adapter);
+        const outcome=await processJob(job, api, activeAdapter);
         if(outcome?.status==='deferred')await delay(10000);
       } else await delay(5000);
     } catch { console.error('worker_not_ready_retrying'); await delay(10000); }

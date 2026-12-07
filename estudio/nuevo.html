@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Crear Anuncio — CreativeRush</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/assets/studio-new.css?v=20261206-dark2" />
+  </head>
+  <body>
+    <header class="cr-hdr">
+      <div class="cr-hdr-left">
+        <a class="cr-brand" href="/">
+          <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="16" height="16" rx="3" stroke="currentColor" stroke-width="1.6" />
+            <path d="M7.2 5.8L12.6 9L7.2 12.2V5.8Z" fill="currentColor" />
+          </svg>
+          <span>CreativeRush</span>
+        </a>
+        <button type="button" class="cr-how-btn" id="btnHow">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span>Cómo funciona</span>
+        </button>
+      </div>
+
+      <div class="cr-hdr-right">
+        <span class="cr-quota">Te quedan <strong>10 anuncios</strong></span>
+        <a class="cr-exit" href="/">Salir</a>
+      </div>
+    </header>
+
+    <main class="cr-stage">
+      <!-- TOP HERO COMPOSER -->
+      <section class="cr-hero">
+        <h1>Describe cualquier anuncio o pega tu link.</h1>
+
+        <div class="cr-box" id="composerBox">
+          <!-- Active attachments + optional style chip (all removable with ×) -->
+          <div class="cr-chips" id="chipStrip"></div>
+
+          <textarea
+            id="promptInput"
+            class="cr-ta"
+            rows="3"
+            maxlength="10000"
+            placeholder="Ej: Comercial cinematográfico de mi producto bajo la lluvia de noche, o pega tu guion…"
+          ></textarea>
+
+          <div class="cr-bar">
+            <div class="cr-tools">
+              <label class="cr-tbtn">
+                <input type="file" id="productFile" accept="image/png,image/jpeg,image/webp" hidden />
+                <span>＋ Producto</span>
+              </label>
+
+              <label class="cr-tbtn">
+                <input type="file" id="refVideoFile" accept="video/mp4,video/quicktime,video/webm" hidden />
+                <span>＋ Copiar video</span>
+              </label>
+
+              <div class="cr-pop-wrap">
+                <button type="button" class="cr-tbtn" id="btnSettingsPop">
+                  <span id="settingsBtnLabel">🎙 Sofía · 1 min</span>
+                </button>
+
+                <div class="cr-pop" id="settingsPopover" hidden>
+                  <div class="cr-pop-head">Voz en español</div>
+                  <div class="cr-pop-list" id="voiceList">
+                    <button type="button" class="cr-pop-item active" data-voice="latam_ugc_chica_mx" data-short="Sofía">Sofía — Mujer natural (México)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_fitness_grave" data-short="Diego">Diego — Hombre seguro (México)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_vendedor_dr_mx" data-short="Mateo">Mateo — Vendedor energético (MX)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_narrador_pixar" data-short="Valeria">Valeria — Narradora (Colombia)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_doctor_serio" data-short="Doctor">Dr. Vargas — Voz seria</button>
+                  </div>
+
+                  <div class="cr-pop-div"></div>
+
+                  <label class="cr-clone-box">
+                    <input type="file" id="cloneAudioFile" accept="audio/wav,audio/mpeg,audio/mp4,audio/x-m4a" hidden />
+                    <strong id="cloneAudioLabel">🎙 Clonar mi propia voz (10 seg)</strong>
+                    <span>Incluido en tu plan Growth</span>
+                  </label>
+                  <label class="cr-consent" id="cloneConsentRow" hidden>
+                    <input type="checkbox" id="cloneConsent" />
+                    <span>Confirmo que es mi voz o tengo permiso.</span>
+                  </label>
+
+                  <div class="cr-pop-div"></div>
+
+                  <div class="cr-pop-head">Duración aproximada</div>
+                  <div class="cr-dur-grid" id="durPills">
+                    <button type="button" class="cr-dur" data-dur="30" data-label="30 seg">30 seg</button>
+                    <button type="button" class="cr-dur active" data-dur="60" data-label="1 min">1 min</button>
+                    <button type="button" class="cr-dur" data-dur="90" data-label="1.5 min">1.5 min</button>
+                    <button type="button" class="cr-dur" data-dur="180" data-label="3 min">3 min</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="cr-go" id="btnGoPreview">
+              <span>Ver preview</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+
+        <p class="cr-subnote">
+          Puedes describir <strong>cualquier estilo visual</strong> o pegar un guion de hasta 3 min · Vista previa con voz <strong>gratis</strong> antes de gastar tu plan.
+        </p>
+      </section>
+
+      <!-- BOTTOM OPEN SHOWCASE STRIP (No forced selection, horizontal scroll + fade) -->
+      <section class="cr-showcase">
+        <div class="cr-showcase-head">
+          <span>Ejemplos creados con CreativeRush — toca uno para usar su estilo o describe cualquier otro arriba</span>
+          <div class="cr-scroll-btns">
+            <button type="button" class="cr-arrow" id="btnScrollLeft" aria-label="Anterior">←</button>
+            <button type="button" class="cr-arrow" id="btnScrollRight" aria-label="Más ejemplos">→</button>
+          </div>
+        </div>
+
+        <div class="cr-rail-wrap">
+          <div class="cr-rail" id="exampleRail">
+            <button
+              type="button"
+              class="cr-ex-card"
+              data-mod="ugc_realista"
+              data-label="Persona (UGC)"
+              data-prompt="Plano UGC cámara en mano con luz natural. Presentador directo mostrando mi producto y explicando por qué funciona mejor que las alternativas."
+            >
+              <img src="/estudio/demo/ad4_combo_s01.jpg" alt="Persona UGC" />
+              <div class="cr-ex-grad">
+                <strong>Persona (UGC)</strong>
+                <span>Usar estilo</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="cr-ex-card"
+              data-mod="pixar_3d"
+              data-label="Pixar 3D"
+              data-prompt="Historia animada estilo Pixar 3D con iluminación cálida cinematográfica. Personaje frustrado por el problema descubre mi producto y transforma su día."
+            >
+              <img src="/estudio/demo/ad2_neon_s01.jpg" alt="Pixar 3D" />
+              <div class="cr-ex-grad">
+                <strong>Pixar 3D</strong>
+                <span>Usar estilo</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="cr-ex-card"
+              data-mod="claymation"
+              data-label="Claymation"
+              data-prompt="Animación 3D en plastilina táctil vibrante y fluida. Muestra de forma exagerada y memorable el problema cotidiano antes de revelar mi producto."
+            >
+              <img src="/estudio/demo/ad1_opus_s01.jpg" alt="Claymation" />
+              <div class="cr-ex-grad">
+                <strong>Claymation</strong>
+                <span>Usar estilo</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="cr-ex-card"
+              data-mod="lego_3d"
+              data-label="LEGO 3D"
+              data-prompt="Comedia cotidiana en bloques LEGO 3D con luz cálida y ritmo ágil que frena el scroll en 3 segundos y cierra con mi oferta."
+            >
+              <img src="/estudio/demo/ad5_opus_s01.jpg" alt="LEGO 3D" />
+              <div class="cr-ex-grad">
+                <strong>LEGO 3D</strong>
+                <span>Usar estilo</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="cr-ex-card"
+              data-mod="skeleton_3d"
+              data-label="Cuerpo 3D"
+              data-prompt="Visualización anatómica 3D mostrando por dentro cómo actúa el ingrediente principal de mi producto paso a paso."
+            >
+              <img src="/estudio/demo/ad3_opus_s01.jpg" alt="Cuerpo 3D" />
+              <div class="cr-ex-grad">
+                <strong>Cuerpo 3D</strong>
+                <span>Usar estilo</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="cr-ex-card"
+              data-mod="producto_pro"
+              data-label="Cine de producto"
+              data-prompt="Comercial cinematográfico de lujo con planos macro lentos, iluminación dramática de estudio y enfoque absoluto en la textura y empaque real."
+            >
+              <img src="/estudio/demo/ad4_combo_s05.jpg" alt="Cine de producto" />
+              <div class="cr-ex-grad">
+                <strong>Cine de producto</strong>
+                <span>Usar estilo</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="cr-ex-card cr-ex-text"
+              data-mod="free"
+              data-label="Entrevista callejera"
+              data-prompt="Entrevista callejera estilo TikTok con micrófono en mano preguntando a personas reales mientras prueban mi producto en la calle."
+            >
+              <span class="cr-ex-kicker">Estilo libre</span>
+              <strong>Entrevista callejera</strong>
+              <p>Micrófono en mano, reacciones espontáneas en exteriores.</p>
+            </button>
+
+            <button
+              type="button"
+              class="cr-ex-card cr-ex-text"
+              data-mod="free"
+              data-label="Documental corto"
+              data-prompt="Mini documental estilo Netflix con narrativa seria, planos cerrados dramáticos y revelación científica de mi producto."
+            >
+              <span class="cr-ex-kicker">Estilo libre</span>
+              <strong>Documental corto</strong>
+              <p>Narrativa seria, estética cine y autoridad visual.</p>
+            </button>
+
+            <label class="cr-ex-card cr-ex-open">
+              <input type="file" id="railRefFile" accept="video/mp4,video/quicktime,video/webm" hidden />
+              <span class="cr-ex-plus">＋</span>
+              <strong>Sube tu propio estilo</strong>
+              <p>Copia cualquier video de Meta/TikTok o descríbelo arriba</p>
+            </label>
+          </div>
+          <div class="cr-rail-fade" aria-hidden="true"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Clean "Cómo funciona" Modal (Zero screen clutter unless clicked) -->
+    <div class="cr-modal-bg" id="howModal" role="dialog" aria-modal="true" aria-labelledby="howTitle">
+      <div class="cr-how-modal">
+        <div class="cr-how-top">
+          <h2 id="howTitle">Cómo funciona CreativeRush</h2>
+          <button type="button" class="cr-close" id="btnCloseHow" aria-label="Cerrar">×</button>
+        </div>
+        <div class="cr-how-grid">
+          <div class="cr-how-card">
+            <span class="cr-ring">1</span>
+            <strong>Sube tu producto o video</strong>
+            <p>Adjunta la foto de tu empaque (720p fiel) y, si quieres, un anuncio ganador para replicar su ritmo.</p>
+          </div>
+          <div class="cr-how-card">
+            <span class="cr-ring">2</span>
+            <strong>Describe cualquier estilo</strong>
+            <p>Escribe lo que imagines —cine, UGC, documental, Pixar, anime— o pega tu propio guion de hasta 3 min.</p>
+          </div>
+          <div class="cr-how-card">
+            <span class="cr-ring">3</span>
+            <strong>Aprueba el preview gratis</strong>
+            <p>Primero escuchas la voz real y revisas cada imagen. Solo gastas tu saldo cuando apruebas animar.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Transition Modal to Step 2 Animatic -->
+    <div class="cr-modal-bg" id="prepModal" role="dialog" aria-modal="true">
+      <div class="cr-modal">
+        <h2>Preparando tu vista previa…</h2>
+        <p>Esto es gratis y toma unos segundos. Todavía no descontamos ningún anuncio de tu plan.</p>
+        <div class="cr-prep-list">
+          <div class="cr-prep-row" id="prep1"><span>1. Guion y escenas (Gemini 4 Neon)</span><span id="prep1s">Trabajando…</span></div>
+          <div class="cr-prep-row" id="prep2"><span>2. Voz real en español (Qwen3-TTS)</span><span id="prep2s">En espera</span></div>
+          <div class="cr-prep-row" id="prep3"><span>3. Imágenes clave con tu producto</span><span id="prep3s">En espera</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cr-toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/assets/studio-new.js?v=20261206-prod1"></script>
+  </body>
+</html>

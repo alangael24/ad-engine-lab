@@ -4,7 +4,8 @@ const $ = selector => document.querySelector(selector);
 const isPlans = document.body.dataset.onboarding === 'plans';
 const params = new URLSearchParams(location.search);
 const login = params.get('mode') === 'login';
-const next = ['editor','planes','ads-sales-v1','creator-v1','regalos','gift-orders','gift-admin','gift-checkout'].includes(params.get('next')) ? params.get('next') : 'tool';
+const next = ['editor','planes','estudio','ads-sales-v1','creator-v1','regalos','gift-orders','gift-admin','gift-checkout'].includes(params.get('next')) ? params.get('next') : 'tool';
+if(next==='estudio')sessionStorage.setItem('creative-rush-return','estudio');
 if(next==='editor')sessionStorage.setItem('creative-rush-return','editor');
 if(next==='ads-sales-v1')sessionStorage.setItem('creative-rush-return','ads-sales-v1');
 if(next==='creator-v1')sessionStorage.setItem('creative-rush-return','creator-v1');
@@ -23,6 +24,7 @@ async function routeSession(session) {
   routing = true;
   try {
     if(!isPlans&&next==='editor'){sessionStorage.removeItem('creative-rush-return');location.replace('/editor/');return;}
+    if(!isPlans&&next==='estudio'){sessionStorage.removeItem('creative-rush-return');location.replace('/estudio/nuevo/');return;}
     if(!isPlans&&next==='ads-sales-v1'){sessionStorage.removeItem('creative-rush-return');location.replace('/anuncios-lab/');return;}
     if(!isPlans&&next==='creator-v1'){sessionStorage.removeItem('creative-rush-return');location.replace('/crear/');return;}
     if(!isPlans&&next==='gift-checkout'){sessionStorage.removeItem('creative-rush-return');location.replace(giftCheckoutReturn(sessionStorage.getItem('gift-checkout-context')));return;}
@@ -118,6 +120,22 @@ if (!isPlans) {
   });
 } else {
   $('#signout').addEventListener('click', async () => { if (client) { await client.auth.signOut(); location.replace('/cuenta/'); } });
+  const voiceAddon = $('#pack3-voice-addon');
+  if (voiceAddon) {
+    voiceAddon.addEventListener('change', () => {
+      const withVoice = voiceAddon.checked;
+      const cta = $('#pack3-cta');
+      const priceEl = $('#pack3-price');
+      const detailEl = $('#pack3-detail');
+      if (priceEl) priceEl.innerHTML = withVoice ? '$648 <span>MXN</span>' : '$599 <span>MXN</span>';
+      if (detailEl) detailEl.innerHTML = withVoice ? '<strong>3 anuncios + 1 voz clonada</strong> (180 s) · pago único' : '<strong>$200 MXN por anuncio</strong> (180 s) · pago único';
+      if (cta) {
+        cta.dataset.plan = withVoice ? 'pack3_voice_648' : 'pack3_599';
+        cta.dataset.label = withVoice ? 'Elegir Pack 3 + Voz →' : 'Elegir Pack 3 →';
+        if (!cta.disabled) cta.textContent = cta.dataset.label;
+      }
+    });
+  }
   document.querySelectorAll('[data-plan]').forEach(button=>button.addEventListener('click', async () => {
     if (waiting || !ready) return; waiting = true; document.querySelectorAll('[data-plan]').forEach(b=>b.disabled=true);
     button.textContent = 'Abriendo pago seguro…'; message('');

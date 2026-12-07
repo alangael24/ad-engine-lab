@@ -36,12 +36,26 @@ try:
     sys.path.insert(0,str(pathlib.Path(__file__).with_name('official')))
     import pe_core as core
     from run_transformers import rewrite
-    if '5090' not in torch.cuda.get_device_name(0): raise ValueError('QWEN_GPU_MISMATCH')
+    gpu_name=torch.cuda.get_device_name(0)
+    vram_gb=torch.cuda.get_device_properties(0).total_memory/1024**3
+    expected_gpu=os.environ.get('QWEN_EXPECTED_GPU')
+    min_vram=float(os.environ.get('QWEN_MIN_VRAM_GB','30'))
+    if expected_gpu and expected_gpu not in gpu_name and gpu_name not in expected_gpu: raise ValueError('QWEN_GPU_MISMATCH')
+    if vram_gb<min_vram: raise ValueError('QWEN_VRAM_TOO_SMALL')
     image_path=snapshot_download(CONFIG['imageModel'], revision=CONFIG['imageRevision'], max_workers=5)
     rewrite_path=snapshot_download(CONFIG['rewriteModel'], revision=CONFIG['rewriteRevision'], max_workers=5)
-    log('models_downloaded')
+    log('models_downloaded',gpu=gpu_name,vram_gb=round(vram_gb,1))
     pipe=QwenImage21Pipeline.from_pretrained(image_path,torch_dtype=torch.bfloat16)
-    pipe.enable_model_cpu_offload()
+    if vram_gb>=44:
+        pipe.to('cuda')
+    else:
+        pipe.enable_model_cpu_offload()
+    if os.environ.get('QWEN_TORCH_COMPILE','false').lower()=='true' and hasattr(pipe,'transformer'):
+        try:
+            pipe.transformer=torch.compile(pipe.transformer,mode='reduce-overhead')
+            log('torch_compile_enabled')
+        except Exception:
+            log('torch_compile_skipped')
     processor=AutoProcessor.from_pretrained(rewrite_path)
     rewriter=AutoModelForImageTextToText.from_pretrained(rewrite_path,dtype=torch.bfloat16,low_cpu_mem_usage=True).eval()
     system=core.load_system_prompt(None,rewrite_path); profile=core.get_profile('edit')

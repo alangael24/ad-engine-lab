@@ -25,7 +25,7 @@ export function validateAnalysis(raw,frames){
     if(!Array.isArray(b.frameIds)||!b.frameIds.length)referenceError('REFERENCE_OUTPUT_INVALID');
     const start=cursor;
     for(const id of b.frameIds){if(id!==frames[cursor]?.id)referenceError('REFERENCE_OUTPUT_INVALID');cursor++;}
-    return {id:`B${i+1}`,frameIds:[...b.frameIds],observedFrom:frames[start].time,observedTo:frames[cursor-1].time,visual:str(b.visual,700)};
+    return {id:`B${i+1}`,frameIds:[...b.frameIds],observedFrom:frames[start].time,observedTo:frames[cursor-1].time,visual:str(b.visual,700),transition:i>0&&b.transition==='continue'?'continue':'cut'};
   });
   if(cursor!==frames.length)referenceError('REFERENCE_OUTPUT_INVALID');
   const list=(v,max=8)=>{if(!Array.isArray(v)||v.length>max)referenceError('REFERENCE_OUTPUT_INVALID');return v.map(s=>str(s,500));};

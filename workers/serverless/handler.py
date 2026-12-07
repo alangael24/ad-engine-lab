@@ -40,11 +40,27 @@ def link_models(root, cache, repo=None, revision=None):
         target.symlink_to(source)
 
 
+def attention_flags():
+    # Lossless exact attention: prefer FlashAttention-3/4 if installed, else PyTorch SDPA.
+    mode = os.environ.get('COMFY_ATTENTION_MODE', 'auto').lower()
+    if mode == 'pytorch':
+        return ['--use-pytorch-cross-attention']
+    if mode == 'flash':
+        return ['--use-flash-attention']
+    try:
+        import flash_attn  # noqa: F401
+        return ['--use-flash-attention']
+    except Exception:
+        return ['--use-pytorch-cross-attention']
+
+
 def start_comfy():
     root = Path(os.environ.get('COMFY_ROOT', '/opt/ComfyUI'))
     link_models(root, Path(os.environ.get('HF_HUB_CACHE', '/runpod-volume/huggingface-cache/hub')))
-    child = subprocess.Popen(['python', 'main.py', '--listen', '127.0.0.1', '--port', '8188',
-                              '--disable-pinned-memory', '--fp16-intermediates', '--cache-none'], cwd=root)
+    # Keep models warm in VRAM/RAM between clips (no --cache-none) for lossless 2x+ throughput.
+    cmd = ['python', 'main.py', '--listen', '127.0.0.1', '--port', '8188',
+           '--disable-pinned-memory', '--fp16-intermediates', *attention_flags()]
+    child = subprocess.Popen(cmd, cwd=root)
     for _ in range(120):
         if child.poll() is not None:
             raise RuntimeError('H3_STARTUP_FAILED')

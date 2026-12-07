@@ -10,7 +10,34 @@ export const VIDEO_PACKAGES = Object.freeze({
     paymentLinkId:'plink_1UGV6qEudyi7fxH7On9MgVuV', url:'https://buy.stripe.com/14A8wP2oT1yP9So41abwk04'}),
   minute_8: Object.freeze({code:'minute_8', name:'CreativeRush — 8 anuncios completos', amount:2000, currency:'MXN', videoSeconds:480,
     paymentLinkId:'plink_1UGVCAEudyi7fxH7bTMhxCss', url:'https://buy.stripe.com/eVqcN5fbF6T9c0w1T2bwk05'}),
+  // New 4-tier MXN ladder (2026-12): Prueba $299 / Pack 3 $599 (+$49 voice clone) / Growth $990/mo / Agencia $2,490/mo
+  prueba_299: Object.freeze({code:'prueba_299', name:'CreativeRush Prueba — 1 anuncio de 1 min', amount:299, currency:'MXN', videoSeconds:60, billing:'one_time', voiceClonesIncluded:0,
+    paymentLinkId:'plink_1UjkFPEudyi7fxH712EMuMoP', priceId:'price_1UjkExEudyi7fxH7qBIEWXhY', envUrlKey:'STRIPE_LINK_PRUEBA_299', url:'https://buy.stripe.com/28EcN51kP3GX9Soapybwk08'}),
+  pack3_599: Object.freeze({code:'pack3_599', name:'CreativeRush Pack 3 — 3 anuncios de 1 min', amount:599, currency:'MXN', videoSeconds:180, billing:'one_time', voiceClonesIncluded:0,
+    paymentLinkId:'plink_1UjkIZEudyi7fxH7d6c9Z5yn', priceId:'price_1UjkI1Eudyi7fxH7l1ZQdLPr', envUrlKey:'STRIPE_LINK_PACK3_599', url:'https://buy.stripe.com/4gM6oHgfJ1yPe8E7dmbwk09'}),
+  pack3_voice_648: Object.freeze({code:'pack3_voice_648', name:'CreativeRush Pack 3 + Clona tu voz', amount:648, currency:'MXN', videoSeconds:180, billing:'one_time', voiceClonesIncluded:1,
+    paymentLinkId:'plink_1UjkJkEudyi7fxH7fSXMlmUL', priceId:'price_1UjkJLEudyi7fxH7xvXCO7Ty', envUrlKey:'STRIPE_LINK_PACK3_VOICE_648', url:'https://buy.stripe.com/6oU5kD9Rl7Xde8E1T2bwk0a'}),
+  growth_990: Object.freeze({code:'growth_990', name:'CreativeRush Growth — 10 anuncios/mes + 1 voz clonada', amount:990, currency:'MXN', videoSeconds:600, billing:'monthly', voiceClonesIncluded:1,
+    paymentLinkId:'plink_1UjkLUEudyi7fxH7y9VNxCKA', priceId:'price_1UjkKtEudyi7fxH7uogXgdG2', envUrlKey:'STRIPE_LINK_GROWTH_990', url:'https://buy.stripe.com/dRm00jaVpcdt1lS8hqbwk0b'}),
+  agencia_2490: Object.freeze({code:'agencia_2490', name:'CreativeRush Agencia — 30 anuncios/mes + 10 voces clonadas', amount:2490, currency:'MXN', videoSeconds:1800, billing:'monthly', voiceClonesIncluded:10,
+    paymentLinkId:'plink_1UjkMmEudyi7fxH7Qma15c63', priceId:'price_1UjkMIEudyi7fxH7E1u2CS2g', envUrlKey:'STRIPE_LINK_AGENCIA_2490', url:'https://buy.stripe.com/bJe5kD2oT1yPggMcxGbwk0c'}),
 });
+
+export const SUBSCRIPTION_PLAN_BY_PRICE_ID = Object.freeze(
+  Object.fromEntries(
+    Object.values(VIDEO_PACKAGES)
+      .filter((p) => p.billing === 'monthly' && p.priceId)
+      .map((p) => [p.priceId, p]),
+  ),
+);
+
+export function resolvePackageCheckoutUrl(plan, env = {}) {
+  if (!plan) return null;
+  if (plan.envUrlKey && typeof env[plan.envUrlKey] === 'string' && env[plan.envUrlKey].startsWith('https://')) {
+    return env[plan.envUrlKey];
+  }
+  return plan.url;
+}
 
 export async function deliverySettled(db,render) {
   if(!render.production_id)return true;

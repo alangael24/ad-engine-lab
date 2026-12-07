@@ -13,6 +13,11 @@ const planNames = {
   esencial: "CreativeRush AI — Launch",
   pro: "CreativeRush AI — Pro",
   minute_1:"CreativeRush — 1 anuncio completo", minute_3:"CreativeRush — 3 anuncios completos", minute_8:"CreativeRush — 8 anuncios completos",
+  prueba_299:"CreativeRush Prueba — 1 anuncio de 1 min",
+  pack3_599:"CreativeRush Pack 3 — 3 anuncios de 1 min",
+  pack3_voice_648:"CreativeRush Pack 3 + Clona tu voz",
+  growth_990:"CreativeRush Growth — 10 anuncios/mes + 1 voz clonada",
+  agencia_2490:"CreativeRush Agencia — 30 anuncios/mes + 10 voces clonadas",
 };
 
 function trackPurchase(data) {
@@ -59,7 +64,7 @@ async function checkPurchase(attempt = 0) {
       const gift=['gift_60','gift_120'].includes(data.plan);
       planIncludes.textContent = gift?`Tu película personalizada de ${data.videoSeconds===120?'2 minutos':'1 minuto'}, con guion, animación, narración, subtítulos, dedicatoria y descarga.`:data.videoSeconds?`Hasta 1 minuto por anuncio, con imágenes, voz, animación, edición y subtítulos. También puedes repartir la duración incluida en videos más cortos.`:`${data.videoCredits} clips de video + ${data.imageCredits} generaciones de imágenes.`;
       const privateToken=gift&&lastPrivateAccess();
-      if(toolButton){toolButton.href=privateToken?'/regalos/pedido/#gift='+privateToken:gift?"/regalos/pedido/":data.videoSeconds?"/anuncios-lab/":"/herramienta/";if(gift)toolButton.textContent="Ver mi pedido →";}
+      if(toolButton){toolButton.href=privateToken?'/regalos/pedido/#gift='+privateToken:gift?"/regalos/pedido/":data.videoSeconds?"/estudio/nuevo/":"/herramienta/";if(gift)toolButton.textContent="Ver mi pedido →";}
       if (data.paymentStatus === "paid") {
         document.querySelector('#payment-title').textContent = 'Pago confirmado.';
         document.querySelector('#plan-price').textContent = new Intl.NumberFormat('es-MX', { style:'currency', currency:data.currency || 'MXN' }).format(data.amountTotal / 100);

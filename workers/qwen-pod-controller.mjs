@@ -1,4 +1,14 @@
 // Separate durable queue, same independent minute watchdog as H3.
+// Multi-GPU fallback chain ordered by cost/speed so orders never stall on single-GPU stockouts.
+export const QWEN_GPU_PROFILES = Object.freeze([
+ {id:'qwen-5090-comm', gpu:'NVIDIA GeForce RTX 5090', cloud:'COMMUNITY', minCuda:'12.8', minVramGb:31, maxHourlyUsd:.75},
+ {id:'qwen-5090-sec',  gpu:'NVIDIA GeForce RTX 5090', cloud:'SECURE',    minCuda:'12.8', minVramGb:31, maxHourlyUsd:.95},
+ {id:'qwen-l40s-sec',  gpu:'NVIDIA L40S',             cloud:'SECURE',    minCuda:'12.4', minVramGb:44, maxHourlyUsd:1.85},
+ {id:'qwen-pro6000',   gpu:'NVIDIA RTX PRO 6000 Blackwell Workstation Edition', cloud:'SECURE', minCuda:'12.8', minVramGb:80, maxHourlyUsd:2.10},
+ {id:'qwen-a100-80',   gpu:'NVIDIA A100 80GB PCIe',   cloud:'SECURE',    minCuda:'12.4', minVramGb:78, maxHourlyUsd:1.95},
+ {id:'qwen-h100-sxm',  gpu:'NVIDIA H100 80GB HBM3',   cloud:'SECURE',    minCuda:'12.4', minVramGb:78, maxHourlyUsd:3.20},
+]);
+const ALLOWED_QWEN_GPU_MAP = new Map(QWEN_GPU_PROFILES.map(p => [`${p.gpu}|${p.cloud}`, p]));
 export async function tickQwenPod(env,{fetchImpl=fetch,now=()=>Date.now()}={}){
  if(env.QWEN_POD_CONTROLLER!=='true')return {status:'disabled'};
  const origin=new URL(env.CREATIVE_RUSH_URL);
@@ -17,16 +27,20 @@ export async function tickQwenPod(env,{fetchImpl=fetch,now=()=>Date.now()}={}){
   let run=s.run;
   if(!run?.id||run.phase==='closed'){
    if(!s.enabled||!s.pending)return {status:'idle'};
-   const gpu='NVIDIA GeForce RTX 5090',catalog=await control('/catalog/gpus/'+encodeURIComponent(gpu)+'?include=AVAILABILITY&product=POD&cloud=COMMUNITY&minCudaVersion=12.8');
-   const rate=catalog?.price?.community;
-   if(!Number.isFinite(rate)||rate>.71||!['LOW','MEDIUM','HIGH'].includes(catalog.availability))return {status:'no_approved_capacity'};
-   s=await state('begin',{image:env.QWEN_POD_IMAGE,hourlyUsd:rate});run=s.run;
+   let chosen=null,rate=null;
+   for(const profile of QWEN_GPU_PROFILES){
+    const catalog=await control('/catalog/gpus/'+encodeURIComponent(profile.gpu)+'?include=AVAILABILITY&product=POD&cloud='+profile.cloud+'&minCudaVersion='+profile.minCuda);
+    const price=catalog?.price?.[profile.cloud.toLowerCase()];
+    if(Number.isFinite(price)&&price<=profile.maxHourlyUsd&&['LOW','MEDIUM','HIGH'].includes(catalog?.availability)){chosen=profile;rate=price;break;}
+   }
+   if(!chosen)return {status:'no_approved_capacity'};
+   s=await state('begin',{image:env.QWEN_POD_IMAGE,hourlyUsd:rate,profileId:chosen.id,gpu:chosen.gpu,cloud:chosen.cloud});run=s.run;
    // Persist intent first. Never repeat an uncertain create request.
    try{
-    const pod=await control('/pods','POST',{name:run.name,cloud:'COMMUNITY',image:run.image_digest,disk:30,ports:[],gpu:{id:gpu,count:1,minCudaVersion:'12.8',minRamPerGpu:64},mounts:{persistent:{path:'/workspace',size:100}},startSsh:false,startJupyter:false,env:{CREATIVE_RUSH_URL:origin.origin,GENERATION_WORKER_TOKEN:env.GENERATION_WORKER_TOKEN,QWEN_RUN_ID:run.id,QWEN_DEADLINE:run.deadline_at}});
+    const pod=await control('/pods','POST',{name:run.name,cloud:chosen.cloud,image:run.image_digest,disk:30,ports:[],gpu:{id:chosen.gpu,count:1,minCudaVersion:chosen.minCuda,minRamPerGpu:64},mounts:{persistent:{path:'/workspace',size:100}},startSsh:false,startJupyter:false,env:{CREATIVE_RUSH_URL:origin.origin,GENERATION_WORKER_TOKEN:env.GENERATION_WORKER_TOKEN,QWEN_RUN_ID:run.id,QWEN_DEADLINE:run.deadline_at,QWEN_EXPECTED_GPU:chosen.gpu,QWEN_MIN_VRAM_GB:String(chosen.minVramGb),QWEN_TORCH_COMPILE:env.QWEN_TORCH_COMPILE||'true'}});
     if(pod?.id)await state('attach',{podId:pod.id});
    }catch{return {status:'creation_unconfirmed',runId:run.id};}
-   return {status:'preparing',runId:run.id};
+   return {status:'preparing',runId:run.id,profileId:chosen.id,gpu:chosen.gpu,cloud:chosen.cloud};
   }
   if(!run.pod_id){
    const all=await control('/pods');if(!Array.isArray(all?.pods))throw Error('QWEN_LIST_UNAVAILABLE');
@@ -38,9 +52,10 @@ export async function tickQwenPod(env,{fetchImpl=fetch,now=()=>Date.now()}={}){
   const pod=await control('/pods/'+run.pod_id);
   if(pod&&(pod.id!==run.pod_id||pod.name!==run.name))throw Error('QWEN_OWNERSHIP_MISMATCH');
   const age=now()-Date.parse(run.created_at),idle=now()-Date.parse(run.last_job_at||run.created_at);
+  const matchedProfile=pod?ALLOWED_QWEN_GPU_MAP.get(`${pod.gpu?.id}|${pod.cloud}`):null;
   let reason=run.phase==='draining'||run.phase==='blocked'?run.error||'draining':null;
   if(!pod)reason='provider_absent';
-  else if(pod.gpu?.id!=='NVIDIA GeForce RTX 5090'||pod.gpu?.count!==1||pod.cloud!=='COMMUNITY'||!Number.isFinite(pod.cost)||pod.cost>.71)reason='unexpected_gpu_or_rate';
+  else if(!matchedProfile||pod.gpu?.count!==1||!Number.isFinite(pod.cost)||pod.cost>matchedProfile.maxHourlyUsd)reason='unexpected_gpu_or_rate';
   else if(!s.enabled)reason='disabled';
   else if(now()>=Date.parse(run.deadline_at)||age*run.hourly_usd/3600000+.03>=s.budgetUsd)reason='budget_deadline';
   else if(!run.ready_at&&age>20*60*1000)reason='startup_failed';

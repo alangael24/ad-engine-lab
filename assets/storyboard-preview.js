@@ -1,0 +1,506 @@
+import { apiRequest } from './auth-client.js';
+
+(function () {
+  const MAX_FREE_REGENS = 2;
+  const MAX_LONG_DURATION = 16;
+  let allProjects = {};
+  let currentModule = 'ugc_realista';
+  let state = null;
+  let balanceSeconds = 600;
+  let selectedGroupIdx = 0;
+  let rafId = null;
+
+  const $ = (id) => document.getElementById(id);
+  const audio = $('animaticAudio');
+  const phone = $('phoneFrame');
+  const playerImg = $('playerImg');
+  const playerSceneBadge = $('playerSceneBadge');
+  const playerLongBadge = $('playerLongBadge');
+  const playerCaption = $('playerCaption');
+  const btnPlay = $('btnPlay');
+  const playIcon = $('playIcon');
+  const playLabel = $('playLabel');
+  const scrubber = $('scrubber');
+  const curTime = $('curTime');
+  const totTime = $('totTime');
+  const timelineStrip = $('timelineStrip');
+  const toastEl = $('toast');
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2500);
+  }
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = String(s % 60).padStart(2, '0');
+    return `${m}:${rem}`;
+  }
+
+  /**
+   * Groups raw scenes into visual "Takes" (Tomas):
+   * Any scene with transition === 'continue' merges seamlessly into the previous take,
+   * so the user NEVER sees duplicate photos — just a wider take that can be split with 1 click!
+   */
+  function buildTakes() {
+    const takes = [];
+    state.scenes.forEach((sc, rawIdx) => {
+      if (sc.transition === 'continue' && takes.length > 0) {
+        const prev = takes[takes.length - 1];
+        prev.sceneIndices.push(rawIdx);
+        prev.end = sc.end;
+        prev.duration = Math.round((prev.end - prev.start) * 100) / 100;
+      } else {
+        takes.push({
+          sceneIndices: [rawIdx],
+          start: sc.start,
+          end: sc.end,
+          duration: sc.duration,
+        });
+      }
+    });
+    return takes;
+  }
+
+  function takeImage(take) {
+    const first = state.scenes[take.sceneIndices[0]];
+    return first.useAlt ? first.altImage : first.image;
+  }
+
+  function takeText(take) {
+    return take.sceneIndices.map((i) => state.scenes[i].text).join(' ');
+  }
+
+  function findTakeIndexAt(t, takes) {
+    for (let i = 0; i < takes.length; i++) {
+      if (t >= takes[i].start && t < takes[i].end) return i;
+    }
+    return Math.max(0, takes.length - 1);
+  }
+
+  function findRawSceneAt(t) {
+    for (let i = 0; i < state.scenes.length; i++) {
+      if (t >= state.scenes[i].start && t < state.scenes[i].end) return i;
+    }
+    return Math.max(0, state.scenes.length - 1);
+  }
+
+  function renderInspector(takes) {
+    if (selectedGroupIdx >= takes.length) selectedGroupIdx = Math.max(0, takes.length - 1);
+    const take = takes[selectedGroupIdx];
+    const lead = state.scenes[take.sceneIndices[0]];
+    const isLong = take.sceneIndices.length > 1;
+    const regensLeft = MAX_FREE_REGENS - lead.regenCount;
+
+    $('inspKicker').textContent = `Toma ${selectedGroupIdx + 1} de ${takes.length} · ${take.duration.toFixed(1)} seg`;
+    $('inspLongPill').hidden = !isLong;
+    $('inspTitle').textContent = isLong ? `Toma ${selectedGroupIdx + 1} (toma larga sin corte)` : `Toma ${selectedGroupIdx + 1}`;
+    $('inspSub').textContent = isLong
+      ? 'Esta toma dura más sin cambiar de plano. Si la prefieres más corta, divídela en 1 clic.'
+      : 'Cambia la foto gratis, edita el texto narrado o únela con la toma anterior si quieres que siga sin corte.';
+
+    $('inspText').value = takeText(take);
+
+    // Change photo button
+    $('btnOpenRegen').textContent = `Cambiar foto (${regensLeft} gratis)`;
+    $('btnOpenRegen').disabled = regensLeft <= 0;
+    $('regenBox').hidden = true;
+
+    // Split button (shown whenever a take is merged / long!)
+    $('btnSplit').hidden = !isLong;
+
+    // Merge button (shown on takes > 0 if combining keeps total <= 16s)
+    const prevTake = selectedGroupIdx > 0 ? takes[selectedGroupIdx - 1] : null;
+    const canMerge = Boolean(prevTake && prevTake.duration + take.duration <= MAX_LONG_DURATION);
+    $('btnMerge').hidden = !canMerge;
+
+    // Update phone frame
+    playerImg.src = takeImage(take);
+    playerSceneBadge.textContent = `Toma ${selectedGroupIdx + 1} de ${takes.length}`;
+    playerLongBadge.hidden = !isLong;
+    playerCaption.textContent = state.scenes[take.sceneIndices[0]].text || '…';
+  }
+
+  function renderTimeline() {
+    const takes = buildTakes();
+    const totalSec = Math.ceil(state.duration);
+    const adsLeft = Math.max(0, Math.round((balanceSeconds / 60) * 10) / 10);
+
+    $('balanceDisplay').textContent = `${adsLeft} anuncios`;
+    $('costApprove').textContent = `${totalSec} seg de tu plan`;
+    $('stripSummary').textContent = `${takes.length} tomas · ${totalSec} seg · Toca cualquier bloque para editarlo`;
+    $('btnApprove').textContent = state.approved ? 'Video en creación ✓' : 'Crear video final →';
+    $('btnApprove').disabled = Boolean(state.approved);
+    $('statusDot').className = state.approved ? 'st-dot approved' : 'st-dot';
+    $('statusText').textContent = state.approved ? 'Creando video final' : 'Vista previa gratis';
+
+    timelineStrip.innerHTML = '';
+    takes.forEach((take, idx) => {
+      const isLong = take.sceneIndices.length > 1;
+      const widthPx = Math.max(122, Math.round(take.duration * 23));
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `tl-clip${isLong ? ' long' : ''}${idx === selectedGroupIdx ? ' active' : ''}`;
+      btn.style.width = `${widthPx}px`;
+      btn.innerHTML = `
+        <img src="${takeImage(take)}" alt="Toma ${idx + 1}" />
+        <div class="tl-clip-grad">
+          <div class="tl-clip-top">
+            ${isLong ? '<span class="tl-clip-badge">Sin corte</span>' : ''}
+          </div>
+          <div class="tl-clip-bot">
+            <span>Toma ${idx + 1}</span>
+            <small class="mono">${take.duration.toFixed(1)}s</small>
+          </div>
+        </div>
+      `;
+      btn.addEventListener('click', () => {
+        selectedGroupIdx = idx;
+        audio.currentTime = take.start + 0.02;
+        scrubber.value = audio.currentTime;
+        curTime.textContent = fmtTime(audio.currentTime);
+        renderTimeline();
+      });
+      timelineStrip.appendChild(btn);
+    });
+
+    renderInspector(takes);
+  }
+
+  function tickPlayback() {
+    const t = audio.currentTime || 0;
+    scrubber.value = t;
+    curTime.textContent = fmtTime(t);
+
+    const takes = buildTakes();
+    const tIdx = findTakeIndexAt(t, takes);
+    const rawIdx = findRawSceneAt(t);
+
+    if (tIdx !== selectedGroupIdx) {
+      selectedGroupIdx = tIdx;
+      renderTimeline();
+    }
+    playerCaption.textContent = state.scenes[rawIdx]?.text || '…';
+
+    if (!audio.paused && !audio.ended) {
+      rafId = requestAnimationFrame(tickPlayback);
+    }
+  }
+
+  function setPlayingUI(isPlaying) {
+    phone.classList.toggle('playing', isPlaying);
+    playIcon.textContent = isPlaying ? '❚❚' : '▶';
+    playLabel.textContent = isPlaying ? 'Pausar' : 'Escuchar anuncio';
+  }
+
+  function loadModule(modId) {
+    const resolvedKey = modId === 'reference_faithful' ? 'ugc_realista' : modId;
+    const src = allProjects[resolvedKey];
+    if (!src) return;
+    currentModule = resolvedKey;
+    state = JSON.parse(JSON.stringify(src));
+    state.approved = false;
+    selectedGroupIdx = 0;
+
+    document.querySelectorAll('#moduleChips .st-chip').forEach((c) => {
+      c.classList.toggle('active', c.getAttribute('data-module') === resolvedKey);
+    });
+
+    audio.pause();
+    cancelAnimationFrame(rafId);
+    setPlayingUI(false);
+    audio.src = state.audioUrl;
+    scrubber.max = state.duration;
+    scrubber.value = 0;
+    curTime.textContent = '0:00';
+    totTime.textContent = fmtTime(state.duration);
+
+    renderTimeline();
+  }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const liveProjectId = urlParams.get('project') || '';
+
+  async function apiPostPreview(payload) {
+    if (!liveProjectId) return null;
+    try {
+      return await apiRequest('/api/studio-preview', {
+        method: 'POST',
+        body: { projectId: liveProjectId, ...payload },
+      });
+    } catch (err) {
+      if (err?.code === 'UNAUTHORIZED') {
+        window.location.href = '/cuenta/?next=estudio';
+      } else {
+        showToast(err?.message || 'No pudimos guardar el cambio.');
+      }
+      return null;
+    }
+  }
+
+  // Split long take into 2 distinct takes!
+  $('btnSplit').addEventListener('click', () => {
+    const takes = buildTakes();
+    const take = takes[selectedGroupIdx];
+    if (!take || take.sceneIndices.length < 2) return;
+    const splitRawIdx = take.sceneIndices[1];
+    state.scenes[splitRawIdx].transition = 'cut';
+    apiPostPreview({ action: 'toggle_transition', sceneId: state.scenes[splitRawIdx].id, transition: 'cut' });
+    renderTimeline();
+    showToast('Toma dividida en 2 tomas independientes con foto propia.');
+  });
+
+  // Merge current take into previous take (making a longer unbroken take!)
+  $('btnMerge').addEventListener('click', () => {
+    const takes = buildTakes();
+    const take = takes[selectedGroupIdx];
+    if (!take || selectedGroupIdx === 0) return;
+    const firstRawIdx = take.sceneIndices[0];
+    state.scenes[firstRawIdx].transition = 'continue';
+    apiPostPreview({ action: 'toggle_transition', sceneId: state.scenes[firstRawIdx].id, transition: 'continue' });
+    selectedGroupIdx = Math.max(0, selectedGroupIdx - 1);
+    renderTimeline();
+    showToast('Tomas unidas en una sola toma continua (sin corte).');
+  });
+
+  // Edit text in inspector
+  $('inspText').addEventListener('input', (e) => {
+    const takes = buildTakes();
+    const take = takes[selectedGroupIdx];
+    if (!take) return;
+    const firstIdx = take.sceneIndices[0];
+    state.scenes[firstIdx].text = e.target.value;
+    if (take.sceneIndices.length > 1) {
+      for (let k = 1; k < take.sceneIndices.length; k++) {
+        state.scenes[take.sceneIndices[k]].text = '';
+      }
+    }
+    playerCaption.textContent = e.target.value || '…';
+  });
+
+  // Change photo (2 free per take)
+  $('btnOpenRegen').addEventListener('click', () => {
+    $('regenBox').hidden = !$('regenBox').hidden;
+    if (!$('regenBox').hidden) $('regenInput').focus();
+  });
+
+  $('btnDoRegen').addEventListener('click', () => {
+    const takes = buildTakes();
+    const take = takes[selectedGroupIdx];
+    if (!take) return;
+    const lead = state.scenes[take.sceneIndices[0]];
+    if (lead.regenCount >= MAX_FREE_REGENS) return;
+    $('btnDoRegen').disabled = true;
+    $('btnDoRegen').textContent = 'Cambiando…';
+    const instruction = $('regenInput').value.trim();
+    apiPostPreview({ action: 'regen_still', sceneId: lead.id, instruction });
+    setTimeout(() => {
+      lead.regenCount += 1;
+      lead.useAlt = !lead.useAlt;
+      $('btnDoRegen').disabled = false;
+      $('btnDoRegen').textContent = 'Aplicar cambio gratis';
+      $('regenInput').value = '';
+      renderTimeline();
+      showToast(`Foto de Toma ${selectedGroupIdx + 1} actualizada (${MAX_FREE_REGENS - lead.regenCount} cambios gratis restantes).`);
+    }, 550);
+  });
+
+  // Playback controls
+  btnPlay.addEventListener('click', () => {
+    if (audio.paused) {
+      if (audio.ended) audio.currentTime = 0;
+      audio.play().then(() => {
+        setPlayingUI(true);
+        tickPlayback();
+      }).catch(() => showToast('Toca de nuevo para escuchar.'));
+    } else {
+      audio.pause();
+      cancelAnimationFrame(rafId);
+      setPlayingUI(false);
+    }
+  });
+
+  audio.addEventListener('ended', () => {
+    cancelAnimationFrame(rafId);
+    setPlayingUI(false);
+  });
+
+  scrubber.addEventListener('input', () => {
+    const t = Number(scrubber.value);
+    audio.currentTime = t;
+    curTime.textContent = fmtTime(t);
+    const takes = buildTakes();
+    selectedGroupIdx = findTakeIndexAt(t, takes);
+    renderTimeline();
+    playerCaption.textContent = state.scenes[findRawSceneAt(t)]?.text || '…';
+  });
+
+  document.querySelectorAll('#moduleChips .st-chip').forEach((chip) => {
+    chip.addEventListener('click', () => loadModule(chip.getAttribute('data-module')));
+  });
+
+  $('voiceSelect').addEventListener('change', (e) => {
+    const label = e.target.options[e.target.selectedIndex].text.replace('🎙 ', '');
+    showToast(`Voz cambiada a ${label} (gratis).`);
+  });
+
+  $('btnReset').addEventListener('click', () => {
+    balanceSeconds = 600;
+    loadModule(currentModule);
+    showToast('Cambios restaurados.');
+  });
+
+  $('btnApprove').addEventListener('click', async () => {
+    const required = Math.ceil(state.duration);
+    if (balanceSeconds < required) {
+      showToast('No tienes suficientes segundos en tu plan.');
+      if (liveProjectId) setTimeout(() => { window.location.href = '/planes/'; }, 900);
+      return;
+    }
+    audio.pause();
+    setPlayingUI(false);
+
+    const takes = buildTakes();
+    const gpuList = $('gpuList');
+    gpuList.innerHTML = takes
+      .map(
+        (tk, i) => `
+      <div class="st-gpu-row" id="gpuRow-${i}">
+        <span><strong>Toma ${i + 1}</strong> · ${tk.duration.toFixed(1)} s ${tk.sceneIndices.length > 1 ? '(sin corte)' : ''}</span>
+        <span id="gpuStat-${i}">En cola GPU…</span>
+      </div>`
+      )
+      .join('');
+    $('renderModal').classList.add('open');
+
+    if (liveProjectId) {
+      const res = await apiPostPreview({ action: 'approve' });
+      if (!res?.ok) {
+        $('renderModal').classList.remove('open');
+        return;
+      }
+      balanceSeconds = Math.max(0, balanceSeconds - required);
+      state.approved = true;
+      renderTimeline();
+      pollLiveRenderStatus();
+      return;
+    }
+
+    balanceSeconds -= required;
+    state.approved = true;
+    renderTimeline();
+    takes.forEach((tk, i) => {
+      const delay = tk.sceneIndices.length > 1 ? 1400 : 500 + (i % 4) * 320;
+      setTimeout(() => {
+        const row = $(`gpuRow-${i}`);
+        const stat = $(`gpuStat-${i}`);
+        if (row && stat) {
+          row.classList.add('done');
+          stat.textContent = '✓ Lista';
+        }
+      }, delay);
+    });
+  });
+
+  function pollLiveRenderStatus() {
+    const gpuList = $('gpuList');
+    const timer = setInterval(async () => {
+      try {
+        const data = await apiRequest(`/api/studio-preview?project=${encodeURIComponent(liveProjectId)}`);
+        const prod = data?.production;
+        if (!prod) return;
+        const stageLabel = prod.stage === 'clips' ? 'Animando en H200…' : prod.stage === 'render' ? 'Ensamblando MP4…' : 'Procesando…';
+        document.querySelectorAll('[id^="gpuStat-"]').forEach((el) => { el.textContent = prod.status === 'succeeded' ? '✓ Lista' : stageLabel; });
+        if (prod.status === 'succeeded' && data.downloadUrl) {
+          clearInterval(timer);
+          document.querySelectorAll('[id^="gpuRow-"]').forEach((el) => el.classList.add('done'));
+          gpuList.insertAdjacentHTML(
+            'beforeend',
+            `<div style="margin-top:16px;text-align:center"><a class="st-btn st-btn-primary" href="${data.downloadUrl}" download style="display:inline-flex;text-decoration:none">Descargar MP4 final ↓</a></div>`,
+          );
+          showToast('¡Tu anuncio está listo para descargar!');
+        } else if (prod.status === 'failed') {
+          clearInterval(timer);
+          showToast(prod.error || 'No se pudo completar el video; tus segundos fueron devueltos.');
+        }
+      } catch {}
+    }, 4000);
+  }
+
+  $('btnCloseModal').addEventListener('click', () => {
+    $('renderModal').classList.remove('open');
+  });
+
+  async function loadLiveProject() {
+    playerCaption.textContent = 'Cargando tu vista previa…';
+    try {
+      const data = await apiRequest(`/api/studio-preview?project=${encodeURIComponent(liveProjectId)}`);
+      if (data?.seconds?.available != null) balanceSeconds = data.seconds.available;
+      const pv = data?.preview;
+      if (!pv || pv.status === 'preparing' || !Array.isArray(pv.scenes) || !pv.scenes.length) {
+        playerCaption.textContent = 'Generando tu guion, voz LATAM y tomas en GPU (~30 s)…';
+        setTimeout(loadLiveProject, 3500);
+        return;
+      }
+      currentModule = pv.styleModule || 'ugc_realista';
+      const mappedScenes = pv.scenes.map((sc, i) => ({
+        id: sc.id || `s${i + 1}`,
+        start: Number(sc.start || 0),
+        end: Number(sc.end || (Number(sc.start || 0) + Number(sc.duration || 5))),
+        text: sc.text || '',
+        transition: i === 0 ? 'cut' : sc.transition === 'continue' ? 'continue' : 'cut',
+        img: sc.imageUrl || '',
+        altImg: sc.imageUrl || '',
+        regenCount: Number(sc.regenCount || 0),
+        useAlt: false,
+      }));
+      const totalDur = Number(pv.totalDuration || mappedScenes.at(-1)?.end || 30);
+      state = {
+        module: currentModule,
+        title: data?.project?.title || 'Tu anuncio',
+        audioUrl: pv.audioUrl || '',
+        duration: totalDur,
+        approved: pv.status === 'approved',
+        scenes: mappedScenes,
+      };
+      selectedGroupIdx = 0;
+      audio.src = state.audioUrl;
+      scrubber.max = state.duration;
+      scrubber.value = 0;
+      curTime.textContent = '0:00';
+      totTime.textContent = fmtTime(state.duration);
+      renderTimeline();
+      if (data?.production && ['queued', 'running'].includes(data.production.status)) {
+        $('renderModal').classList.add('open');
+        pollLiveRenderStatus();
+      }
+    } catch (err) {
+      if (err?.code === 'UNAUTHORIZED') {
+        window.location.href = '/cuenta/?next=estudio';
+        return;
+      }
+      playerCaption.textContent = err?.message || 'No pudimos cargar tu proyecto.';
+    }
+  }
+
+  if (liveProjectId) {
+    loadLiveProject();
+  } else {
+    fetch('/estudio/demo/demo-projects.json')
+      .then((r) => r.json())
+      .then((data) => {
+        allProjects = data;
+        const paramMod = new URLSearchParams(window.location.search).get('module');
+        const initialMod = ['ugc_realista', 'pixar_3d', 'lego_3d', 'reference_faithful'].includes(paramMod)
+          ? paramMod
+          : 'ugc_realista';
+        loadModule(initialMod);
+      })
+      .catch(() => {
+        playerCaption.textContent = 'No se pudo cargar la vista previa.';
+      });
+  }
+})();

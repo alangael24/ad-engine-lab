@@ -1,9 +1,23 @@
 import { json } from '../../src/backend.js';
-import { apiError, authContext, readBounded, MAX_REFERENCE_BYTES, REFERENCE_BUCKET, imageType, ApiError } from '../../src/generations.js';
+import { apiError, authContext, readBounded, readJson, MAX_REFERENCE_BYTES, REFERENCE_BUCKET, imageType, ApiError } from '../../src/generations.js';
+import { resolveReferenceLinkRequest } from '../../src/reference-url-resolver.js';
 
 export async function onRequestPost(context) {
   try {
     const { db, user } = await authContext(context);
+    const contentType = String(context.request.headers.get('content-type') || '').toLowerCase();
+
+    if (contentType.includes('application/json')) {
+      const body = await readJson(context.request, 8192);
+      const rawUrl = typeof body?.url === 'string' ? body.url : (typeof body?.referenceUrl === 'string' ? body.referenceUrl : '');
+      const result = await resolveReferenceLinkRequest(rawUrl, context.env, fetch, {
+        preferModal: Boolean(body?.preferModal),
+      });
+      const { status, ...payload } = result;
+      const responseBody = payload.ok ? payload : { ...payload, error: payload.message };
+      return json(responseBody, status || (payload.ok ? 200 : 422));
+    }
+
     const { data: balance, error: balanceError } = await db.from('credit_balances').select('video_credits').eq('user_id', user.id).single();
     if (balanceError) throw balanceError;
     if (balance.video_credits < 1) throw new ApiError('INSUFFICIENT_CREDITS');

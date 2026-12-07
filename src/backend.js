@@ -1,8 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
-import {VIDEO_PACKAGES} from './video-packages.js';
+import { VIDEO_PACKAGES, SUBSCRIPTION_PLAN_BY_PRICE_ID } from './video-packages.js';
+
+export { SUBSCRIPTION_PLAN_BY_PRICE_ID };
 
 export const PLAN_BY_PAYMENT_LINK = Object.freeze({
-  ...Object.fromEntries(Object.values(VIDEO_PACKAGES).map(p=>[p.paymentLinkId,p])),
+  ...Object.fromEntries(Object.values(VIDEO_PACKAGES).filter(p => p.paymentLinkId).map(p => [p.paymentLinkId, p])),
   plink_1U8z8uEudyi7fxH7OsFRKvC9: Object.freeze({
     code: "esencial",
     videoCredits: 12,

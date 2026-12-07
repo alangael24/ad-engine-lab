@@ -1,0 +1,287 @@
+import { json } from './backend.js';
+import { authContext, readJson, rpc, UUID } from './generations.js';
+import { own, signed } from './studio.js';
+import { ensureServerlessWorkerHeartbeat, productionAccess, productionError, publicProduction } from './studio-production.js';
+import { secondsBalance } from './video-packages.js';
+import { listPublicStyleModules, resolveStyleDirection } from './style-modules.js';
+import {
+  canStartStoryboardPreview,
+  createStoryboardPreviewState,
+  toggleSceneTransition,
+  requestSceneStillRegen,
+  approveStoryboardForAnimation,
+} from './still-approval-gate.js';
+
+async function dispatchModalOrchestrator(env, payload, waitUntil = null) {
+  const endpoint = String(env?.MODAL_ORCHESTRATOR_URL || '').trim();
+  if (!endpoint.startsWith('https://')) return { dispatched: false, reason: 'not_configured' };
+  const reqPromise = fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      ...(env.MODAL_WORKER_SECRET ? { authorization: `Bearer ${env.MODAL_WORKER_SECRET}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  }).then((r) => r.json().catch(() => ({ ok: r.ok }))).catch(() => ({ ok: false }));
+  if (typeof waitUntil === 'function') {
+    waitUntil(reqPromise);
+    return { dispatched: true, async: true };
+  }
+  const res = await reqPromise;
+  return { dispatched: Boolean(res?.ok), ...res };
+}
+
+async function hydratePreviewSignedUrls(db, preview) {
+  if (!preview || typeof preview !== 'object') return preview;
+  const hydrated = { ...preview };
+  if (hydrated.audioPath) {
+    try { hydrated.audioUrl = await signed(db, 'studio-media', hydrated.audioPath); } catch {}
+  }
+  if (Array.isArray(hydrated.scenes)) {
+    hydrated.scenes = await Promise.all(
+      hydrated.scenes.map(async (sc) => {
+        if (!sc?.imagePath) return sc;
+        try { return { ...sc, imageUrl: await signed(db, 'studio-media', sc.imagePath) }; } catch { return sc; }
+      }),
+    );
+  }
+  return hydrated;
+}
+
+export async function getStudioPreview(context) {
+  try {
+    const { db, user } = await authContext(context);
+    const url = new URL(context.request.url);
+    const projectId = url.searchParams.get('project');
+    const seconds = await secondsBalance(db, user.id);
+
+    if (!projectId) {
+      return json({
+        ok: true,
+        seconds,
+        modules: listPublicStyleModules(),
+      });
+    }
+
+    const project = await own(db, 'studio_projects', user.id, projectId);
+    const preview = await hydratePreviewSignedUrls(db, project.data?.storyboardPreview || null);
+    const prodRes = await db
+      .from('studio_productions')
+      .select('*')
+      .eq('project_id', projectId)
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(1);
+    const latestProd = prodRes.data?.[0] ? publicProduction(prodRes.data[0]) : null;
+    let downloadUrl = null;
+    if (latestProd?.status === 'succeeded' && latestProd.renderId) {
+      const r = await db.from('studio_renders').select('result_path').eq('id', latestProd.renderId).eq('user_id', user.id).maybeSingle();
+      if (r.data?.result_path) {
+        try { downloadUrl = await signed(db, 'studio-media', r.data.result_path, true); } catch {}
+      }
+    }
+    return json({
+      ok: true,
+      seconds,
+      project: { id: project.id, title: project.data?.title || 'Tu anuncio', revision: project.revision },
+      preview,
+      production: latestProd,
+      downloadUrl,
+      modules: listPublicStyleModules(),
+    });
+  } catch (e) {
+    return productionError(e);
+  }
+}
+
+export async function postStudioPreview(context) {
+  try {
+    const { db, user } = await authContext(context);
+    const body = await readJson(context.request, 120000);
+    const action = String(body?.action || '').trim();
+    const seconds = await secondsBalance(db, user.id);
+
+    if (action === 'create_and_prepare') {
+      canStartStoryboardPreview({ availableSeconds: seconds.available, activePendingPreviews: Number(body.activePendingPreviews || 0) });
+      const brief = String(body.brief || '').trim();
+      if (!brief) throw Object.assign(new Error('PRODUCTION_INVALID'), { code: 'PRODUCTION_INVALID' });
+      const newProjectId = UUID.test(body.projectId || '') ? body.projectId : crypto.randomUUID();
+      const styleDir = resolveStyleDirection({ moduleId: body.styleModule || null });
+      const title = brief.slice(0, 64);
+      const initialPreview = {
+        version: 1,
+        status: 'preparing',
+        projectId: newProjectId,
+        styleModule: styleDir.module.id,
+        voiceId: String(body.voiceId || styleDir.module.defaultVoiceId),
+        aspectRatio: String(body.aspectRatio || '9:16'),
+        targetSeconds: Number(body.targetSeconds || 35),
+        scenes: [],
+        createdAt: new Date().toISOString(),
+      };
+      const ins = await db
+        .from('studio_projects')
+        .insert({
+          id: newProjectId,
+          user_id: user.id,
+          brand_snapshot: {},
+          revision: 1,
+          data: {
+            productProfile: 'creator-v1',
+            title,
+            brief,
+            styleModule: styleDir.module.id,
+            aspectRatio: initialPreview.aspectRatio,
+            storyboardPreview: initialPreview,
+          },
+        })
+        .select('id,revision')
+        .single();
+      if (ins.error) throw ins.error;
+
+      const dispatch = await dispatchModalOrchestrator(
+        context.env,
+        {
+          action: 'prepare_preview',
+          projectId: newProjectId,
+          userId: user.id,
+          brief,
+          styleModule: styleDir.module.id,
+          voiceId: initialPreview.voiceId,
+          aspectRatio: initialPreview.aspectRatio,
+          targetSeconds: initialPreview.targetSeconds,
+          productAssetPath: body.productAssetPath || null,
+          customVoicePath: body.customVoicePath || null,
+          customVoiceRefText: body.customVoiceRefText || '',
+        },
+        context.waitUntil,
+      );
+      return json({ ok: true, projectId: newProjectId, revision: ins.data.revision, preview: initialPreview, dispatch, seconds }, 202);
+    }
+
+    const projectId = String(body?.projectId || '').trim();
+    if (!UUID.test(projectId)) throw Object.assign(new Error('PRODUCTION_INVALID'), { code: 'PRODUCTION_INVALID' });
+
+    const project = await own(db, 'studio_projects', user.id, projectId);
+
+    if (action === 'create_preview') {
+      const pending = Number(body.activePendingPreviews || 0);
+      canStartStoryboardPreview({ availableSeconds: seconds.available, activePendingPreviews: pending });
+
+      const styleDir = resolveStyleDirection({
+        moduleId: body.styleModule || null,
+        referenceAnalysis: project.data?.referenceAnalysis || null,
+      });
+
+      const preview = createStoryboardPreviewState({
+        projectId: project.id,
+        styleModule: styleDir.module.id,
+        voiceId: body.voiceId || styleDir.module.defaultVoiceId,
+        audioUrl: body.audioUrl || null,
+        scenes: Array.isArray(body.scenes) && body.scenes.length ? body.scenes : project.data?.scenes || [],
+      });
+
+      const nextData = {
+        ...project.data,
+        styleModule: styleDir.module.id,
+        storyboardPreview: preview,
+      };
+      const upd = await db
+        .from('studio_projects')
+        .update({ data: nextData, revision: project.revision + 1 })
+        .eq('id', project.id)
+        .eq('user_id', user.id)
+        .eq('revision', project.revision)
+        .select('id,revision')
+        .single();
+      if (upd.error) throw upd.error;
+
+      return json({ ok: true, revision: upd.data.revision, preview, seconds }, 200);
+    }
+
+    const currentPreview = project.data?.storyboardPreview;
+    if (!currentPreview) throw Object.assign(new Error('PRODUCTION_INVALID'), { code: 'PRODUCTION_INVALID' });
+
+    if (action === 'toggle_transition') {
+      const updated = toggleSceneTransition(currentPreview, {
+        sceneId: body.sceneId,
+        transition: body.transition,
+      });
+      const upd = await db
+        .from('studio_projects')
+        .update({ data: { ...project.data, storyboardPreview: updated }, revision: project.revision + 1 })
+        .eq('id', project.id)
+        .eq('user_id', user.id)
+        .eq('revision', project.revision)
+        .select('id,revision')
+        .single();
+      if (upd.error) throw upd.error;
+      return json({ ok: true, revision: upd.data.revision, preview: updated });
+    }
+
+    if (action === 'regen_still') {
+      const updated = requestSceneStillRegen(currentPreview, {
+        sceneId: body.sceneId,
+        instruction: body.instruction || '',
+        newImageAssetId: body.newImageAssetId || null,
+        newImageUrl: body.newImageUrl || null,
+      });
+      const upd = await db
+        .from('studio_projects')
+        .update({ data: { ...project.data, storyboardPreview: updated }, revision: project.revision + 1 })
+        .eq('id', project.id)
+        .eq('user_id', user.id)
+        .eq('revision', project.revision)
+        .select('id,revision')
+        .single();
+      if (upd.error) throw upd.error;
+      return json({ ok: true, revision: upd.data.revision, preview: updated });
+    }
+
+    if (action === 'approve') {
+      const approved = approveStoryboardForAnimation(currentPreview, {
+        availableSeconds: seconds.available,
+      });
+      const requestId = UUID.test(body.requestId || '') ? body.requestId : crypto.randomUUID();
+
+      const upd = await db
+        .from('studio_projects')
+        .update({ data: { ...project.data, storyboardPreview: approved }, revision: project.revision + 1 })
+        .eq('id', project.id)
+        .eq('user_id', user.id)
+        .eq('revision', project.revision)
+        .select('id,revision')
+        .single();
+      if (upd.error) throw upd.error;
+
+      let production = null;
+      if (await productionAccess(db, context.env, user.id)) {
+        await ensureServerlessWorkerHeartbeat(db, context.env);
+        const job = await rpc(db, 'studio_production_start', {
+          p_user: user.id,
+          p_id: requestId,
+          p_project: project.id,
+          p_expected: upd.data.revision,
+          p_enabled: true,
+        });
+        production = publicProduction(job);
+        await dispatchModalOrchestrator(
+          context.env,
+          {
+            action: 'render_final',
+            productionId: job.id,
+            projectId: project.id,
+            userId: user.id,
+          },
+          context.waitUntil,
+        );
+      }
+
+      return json({ ok: true, revision: upd.data.revision, preview: approved, production }, 202);
+    }
+
+    throw Object.assign(new Error('PRODUCTION_INVALID'), { code: 'PRODUCTION_INVALID' });
+  } catch (e) {
+    return productionError(e);
+  }
+}

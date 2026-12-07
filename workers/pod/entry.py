@@ -61,8 +61,15 @@ def main():
         os.environ['HF_HUB_OFFLINE'] = '1'
         stage = 'comfy'
         report('boot_progress', stage=stage)
+        # Lossless exact attention (FlashAttention if available, else PyTorch SDPA) + keep weights warm across clips
+        attn_flag = '--use-pytorch-cross-attention'
+        try:
+            import flash_attn  # noqa: F401
+            attn_flag = '--use-flash-attention'
+        except Exception:
+            pass
         comfy = subprocess.Popen([sys.executable,'main.py','--listen','127.0.0.1','--port','8188',
-            '--disable-pinned-memory','--fp16-intermediates','--cache-none'], cwd=root)
+            '--disable-pinned-memory','--fp16-intermediates',attn_flag], cwd=root)
         for _ in range(120):
             if comfy.poll() is not None:
                 raise RuntimeError('COMFY_EXITED')

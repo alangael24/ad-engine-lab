@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vista Previa — CreativeRush</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/assets/storyboard-preview.css?v=20261206-v4" />
+  </head>
+  <body>
+    <header class="st-header">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <a class="st-brand" href="/estudio/nuevo.html">
+          <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="16" height="16" rx="3" stroke="currentColor" stroke-width="1.6" />
+            <path d="M7.2 5.8L12.6 9L7.2 12.2V5.8Z" fill="currentColor" />
+          </svg>
+          <span>CreativeRush</span>
+        </a>
+        <a class="st-back" href="/estudio/nuevo.html">← Volver</a>
+        <span class="st-pill-status">
+          <span class="st-dot" id="statusDot"></span>
+          <span id="statusText">Vista previa gratis</span>
+        </span>
+      </div>
+
+      <div class="st-header-right">
+        <div class="st-mod-switch" id="moduleChips">
+          <button class="st-chip active" data-module="ugc_realista" type="button">UGC</button>
+          <button class="st-chip" data-module="pixar_3d" type="button">Pixar 3D</button>
+          <button class="st-chip" data-module="lego_3d" type="button">LEGO 3D</button>
+        </div>
+
+        <select class="st-select" id="voiceSelect" aria-label="Voz del anuncio">
+          <option value="latam_ugc_chica_mx" selected>🎙 Sofía — UGC Comercial (MX)</option>
+          <option value="latam_vendedor_dr_mx">🎙 Mateo — Respuesta Directa (MX)</option>
+          <option value="latam_narrador_pixar">🎙 Valeria — Narradora Storytelling</option>
+          <option value="latam_ugc_juvenil_mx">🎙 Camila — UGC Juvenil (MX)</option>
+          <option value="latam_explicadora_pro">🎙 Daniela — Explicadora Rápida (MX)</option>
+          <option value="latam_especialista_mx">🎙 Dra. Elena — Autoridad (MX)</option>
+          <option value="custom_clone">🎙 Mi voz clonada</option>
+        </select>
+
+        <span class="st-balance">Te quedan <strong id="balanceDisplay">10 anuncios</strong></span>
+      </div>
+    </header>
+
+    <main class="tl-stage">
+      <!-- TOP: Phone Preview + Selected Take Inspector -->
+      <section class="tl-top">
+        <div class="tl-phone-col">
+          <div class="st-phone" id="phoneFrame">
+            <img class="st-phone-img" id="playerImg" src="" alt="Vista previa" />
+            <div class="st-phone-top">
+              <span class="st-phone-badge mono" id="playerSceneBadge">Toma 1 de 6</span>
+              <span class="st-phone-badge chain" id="playerLongBadge" hidden>Toma larga</span>
+            </div>
+            <div class="st-phone-caption" id="playerCaption">Cargando vista previa…</div>
+          </div>
+
+          <audio id="animaticAudio" preload="auto"></audio>
+
+          <div class="tl-player-bar">
+            <button class="st-btn-play" id="btnPlay" type="button">
+              <span id="playIcon">▶</span>
+              <span id="playLabel">Escuchar anuncio</span>
+            </button>
+            <input class="st-scrubber" id="scrubber" type="range" min="0" max="37" step="0.05" value="0" aria-label="Progreso" />
+            <div class="st-time-row mono">
+              <span id="curTime">0:00</span>
+              <span id="totTime">0:37</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Clean Inspector for the currently selected take -->
+        <div class="tl-inspector">
+          <div class="tl-insp-meta">
+            <span class="tl-insp-kicker mono" id="inspKicker">Toma 1 · 10.6 seg</span>
+            <span class="tl-insp-pill" id="inspLongPill" hidden>Sin corte (toma larga)</span>
+          </div>
+
+          <h1 id="inspTitle">Edita esta toma</h1>
+          <p class="tl-insp-sub" id="inspSub">
+            Cambia la foto gratis, edita el texto que se dice o divide esta toma larga en dos tomas distintas.
+          </p>
+
+          <label class="tl-field">
+            <span>Texto narrado en esta toma</span>
+            <textarea id="inspText" class="tl-ta" rows="4"></textarea>
+          </label>
+
+          <!-- Action buttons: Change photo + Split OR Merge -->
+          <div class="tl-actions">
+            <button type="button" class="tl-btn" id="btnOpenRegen">Cambiar foto (2 gratis)</button>
+            <button type="button" class="tl-btn tl-btn-lime" id="btnSplit" hidden>✂ Dividir en 2 tomas</button>
+            <button type="button" class="tl-btn" id="btnMerge" hidden>🔗 Unir con la anterior</button>
+          </div>
+
+          <!-- Inline quick image adjustment box -->
+          <div class="tl-regen-box" id="regenBox" hidden>
+            <input type="text" id="regenInput" class="tl-regen-input" placeholder="¿Qué cambiamos? Ej: acerca más el producto, más luz natural…" />
+            <button type="button" class="tl-btn tl-btn-white" id="btnDoRegen">Aplicar cambio gratis</button>
+          </div>
+
+          <div class="tl-cost-line">
+            <span>Vista previa: <strong style="color:#4ade80;">Gratis</strong></span>
+            <span>·</span>
+            <span>Al aprobar: <strong id="costApprove">37 seg de tu plan</strong></span>
+            <span>·</span>
+            <span>Entrega: <strong>~30 seg</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOTTOM: CapCut-style Horizontal Filmstrip Timeline -->
+      <section class="tl-strip-section">
+        <div class="tl-strip-head">
+          <span id="stripSummary">6 tomas · 37 seg · Toca cualquier bloque para editarlo</span>
+          <span class="tl-strip-hint">Los bloques con borde verde duran más sin corte — puedes dividirlos en 1 clic</span>
+        </div>
+        <div class="tl-strip" id="timelineStrip"></div>
+      </section>
+    </main>
+
+    <footer class="st-footer">
+      <div class="st-footer-info">
+        <span><strong>Vista previa gratis</strong></span>
+        <span>·</span>
+        <span>No gastas tus anuncios hasta dar clic en <strong>Crear video final</strong>.</span>
+      </div>
+      <div class="st-footer-actions">
+        <button class="st-pill st-pill-secondary" id="btnReset" type="button">Deshacer cambios</button>
+        <button class="st-pill st-pill-primary" id="btnApprove" type="button">Crear video final →</button>
+      </div>
+    </footer>
+
+    <!-- Final Video Progress Modal -->
+    <div class="st-modal-bg" id="renderModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="st-modal">
+        <h2 id="modalTitle">Creando tu video final…</h2>
+        <p>Estamos animando tus tomas y sincronizando la voz. Tu anuncio quedará listo en unos segundos.</p>
+        <div class="st-gpu-list" id="gpuList"></div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button class="st-pill st-pill-secondary" id="btnCloseModal" type="button">Volver</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="st-toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="/assets/storyboard-preview.js?v=20261206-prod1"></script>
+  </body>
+</html>

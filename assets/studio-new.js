@@ -1,0 +1,329 @@
+import { getAuthClient, apiRequest } from './auth-client.js';
+
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const toastEl = $('toast');
+  const voicePreviewAudio = new Audio();
+  let authClient = null;
+  let currentSession = null;
+  let selectedVoiceId = 'latam_ugc_chica_mx';
+  let productFileObj = null;
+
+  const PLACEHOLDERS = [
+    'Ej: Comercial cinematográfico de mi producto bajo la lluvia de noche…',
+    'Ej: Entrevista callejera con micrófono probando mis gomitas para dormir…',
+    'Ej: Pega el link de tu tienda Shopify o tu guion completo de hasta 3 min…',
+    'Ej: Mini documental corto explicando por qué las pastillas no se absorben…',
+    'Ej: Anuncio estilo anime 2D o retro VHS 90s presentando mi nueva colección…',
+  ];
+
+  let phIdx = 0;
+  let pickedStyle = null; // null = 100% free style by default!
+  let selectedVoiceShort = 'Sofía';
+  let selectedDurLabel = '1 min';
+  let productAttachment = null;
+  let refAttachment = null;
+  let cloneFile = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  // Rotate placeholder every 3.8s
+  setInterval(() => {
+    const ta = $('promptInput');
+    if (document.activeElement === ta || ta.value.trim()) return;
+    phIdx = (phIdx + 1) % PLACEHOLDERS.length;
+    ta.placeholder = PLACEHOLDERS[phIdx];
+  }, 3800);
+
+  function refreshSettingsLabel() {
+    const v = cloneFile ? 'Mi voz' : selectedVoiceShort;
+    $('settingsBtnLabel').textContent = `🎙 ${v} · ${selectedDurLabel}`;
+  }
+
+  function renderChips() {
+    const strip = $('chipStrip');
+    strip.innerHTML = '';
+
+    if (productAttachment) {
+      const el = document.createElement('span');
+      el.className = 'cr-chip';
+      el.innerHTML = `<img src="${productAttachment.img}" alt="" /><span>Producto: <strong>${productAttachment.name}</strong></span><button type="button" aria-label="Quitar producto">×</button>`;
+      el.querySelector('button').addEventListener('click', () => {
+        productAttachment = null;
+        renderChips();
+      });
+      strip.appendChild(el);
+    }
+
+    if (refAttachment) {
+      const el = document.createElement('span');
+      el.className = 'cr-chip style-chip';
+      el.innerHTML = `<span>📹 Copiando video: <strong>${refAttachment.name}</strong></span><button type="button" aria-label="Quitar video">×</button>`;
+      el.querySelector('button').addEventListener('click', () => {
+        refAttachment = null;
+        renderChips();
+      });
+      strip.appendChild(el);
+    }
+
+    if (pickedStyle) {
+      const el = document.createElement('span');
+      el.className = 'cr-chip style-chip';
+      el.innerHTML = `<span>Estilo: <strong>${pickedStyle.label}</strong></span><button type="button" aria-label="Quitar estilo">×</button>`;
+      el.querySelector('button').addEventListener('click', () => {
+        pickedStyle = null;
+        document.querySelectorAll('#exampleRail .cr-ex-card').forEach((c) => c.classList.remove('picked'));
+        renderChips();
+      });
+      strip.appendChild(el);
+    }
+  }
+
+  // Optional showcase cards (toggleable, never mandatory!)
+  document.querySelectorAll('#exampleRail button.cr-ex-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      const wasPicked = card.classList.contains('picked');
+      document.querySelectorAll('#exampleRail .cr-ex-card').forEach((c) => c.classList.remove('picked'));
+      if (wasPicked) {
+        pickedStyle = null;
+      } else {
+        card.classList.add('picked');
+        pickedStyle = { mod: card.dataset.mod, label: card.dataset.label };
+        const ta = $('promptInput');
+        if (!ta.value.trim() && card.dataset.prompt) {
+          ta.value = card.dataset.prompt;
+        }
+      }
+      renderChips();
+    });
+  });
+
+  // Rail scroll arrows
+  $('btnScrollLeft').addEventListener('click', () => {
+    $('exampleRail').scrollBy({ left: -380, behavior: 'smooth' });
+  });
+  $('btnScrollRight').addEventListener('click', () => {
+    $('exampleRail').scrollBy({ left: 380, behavior: 'smooth' });
+  });
+
+  // Product upload
+  $('productFile').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    productAttachment = { name: f.name, img: URL.createObjectURL(f) };
+    renderChips();
+    showToast('Foto de producto adjuntada.');
+  });
+
+  // Reference video upload (toolbar or final rail card)
+  function handleRef(file) {
+    if (!file) return;
+    refAttachment = { name: file.name };
+    pickedStyle = null;
+    document.querySelectorAll('#exampleRail .cr-ex-card').forEach((c) => c.classList.remove('picked'));
+    renderChips();
+    showToast('Video listo: replicaremos su estilo y ritmo exactos.');
+  }
+  $('refVideoFile').addEventListener('change', (e) => handleRef(e.target.files?.[0]));
+  $('railRefFile').addEventListener('change', (e) => handleRef(e.target.files?.[0]));
+
+  // Auto-detect duration when user pastes a long script
+  $('promptInput').addEventListener('input', () => {
+    const val = $('promptInput').value.trim();
+    const words = val ? val.split(/\s+/).length : 0;
+    if (words >= 45) {
+      const estSec = Math.min(300, Math.round(words / 2.5));
+      selectedDurLabel = estSec >= 90 ? `${(estSec / 60).toFixed(1)} min` : `${estSec} seg`;
+      refreshSettingsLabel();
+    }
+  });
+
+  // Voice + Clone + Duration popover
+  $('btnSettingsPop').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('settingsPopover').hidden = !$('settingsPopover').hidden;
+  });
+  document.addEventListener('click', (e) => {
+    if (!$('settingsPopover').hidden && !e.target.closest('.cr-pop-wrap')) {
+      $('settingsPopover').hidden = true;
+    }
+  });
+
+  document.querySelectorAll('#voiceList .cr-pop-item').forEach((item) => {
+    item.addEventListener('click', () => {
+      cloneFile = null;
+      selectedVoiceShort = item.dataset.short;
+      $('cloneConsentRow').hidden = true;
+      $('cloneAudioLabel').textContent = '🎙 Clonar mi propia voz (10 seg)';
+      document.querySelectorAll('#voiceList .cr-pop-item').forEach((b) => b.classList.toggle('active', b === item));
+      refreshSettingsLabel();
+    });
+  });
+
+  $('cloneAudioFile').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    cloneFile = f;
+    $('cloneAudioLabel').textContent = `✓ ${f.name}`;
+    $('cloneConsentRow').hidden = false;
+    document.querySelectorAll('#voiceList .cr-pop-item').forEach((b) => b.classList.remove('active'));
+    refreshSettingsLabel();
+  });
+
+  document.querySelectorAll('#durPills .cr-dur').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      selectedDurLabel = pill.dataset.label;
+      document.querySelectorAll('#durPills .cr-dur').forEach((p) => p.classList.toggle('active', p === pill));
+      refreshSettingsLabel();
+    });
+  });
+
+  // "Cómo funciona" modal
+  $('btnHow').addEventListener('click', () => $('howModal').classList.add('open'));
+  $('btnCloseHow').addEventListener('click', () => $('howModal').classList.remove('open'));
+  $('howModal').addEventListener('click', (e) => {
+    if (e.target === $('howModal')) $('howModal').classList.remove('open');
+  });
+
+  // Restore any draft saved before login redirect
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('cr_studio_draft') || 'null');
+    if (saved?.brief && $('promptInput')) {
+      $('promptInput').value = saved.brief;
+      sessionStorage.removeItem('cr_studio_draft');
+    }
+  } catch {}
+
+  // Quietly initialize Supabase auth session without blocking browsing
+  getAuthClient()
+    .then(async (client) => {
+      authClient = client;
+      const { data } = await client.auth.getSession();
+      currentSession = data?.session || null;
+      client.auth.onAuthStateChange((_ev, sess) => { currentSession = sess || null; });
+    })
+    .catch(() => {});
+
+  // Instant 5s audio preview when user clicks a LATAM voice chip
+  document.querySelectorAll('#voiceRow .cr-vchip, [data-voice-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.voiceId || btn.dataset.voice || '';
+      if (vid) {
+        selectedVoiceId = vid;
+        voicePreviewAudio.pause();
+        voicePreviewAudio.src = `/assets/voices/${encodeURIComponent(vid)}.mp3`;
+        voicePreviewAudio.play().catch(() => {});
+      }
+    });
+  });
+
+  // Track raw File object when product image is selected
+  const prodInput = $('productInput');
+  if (prodInput) {
+    prodInput.addEventListener('change', () => {
+      if (prodInput.files?.[0]) productFileObj = prodInput.files[0];
+    });
+  }
+
+  async function uploadFileToStudio(file, kind) {
+    if (!file || !currentSession?.access_token) return null;
+    const headers = {
+      authorization: `Bearer ${currentSession.access_token}`,
+      'content-type': file.type || 'application/octet-stream',
+      'x-file-name': encodeURIComponent(file.name || 'archivo'),
+    };
+    if (kind === 'voice') headers['x-duration'] = '12';
+    const res = await fetch(`/api/studio?upload=1&kind=${encodeURIComponent(kind)}`, {
+      method: 'POST',
+      headers,
+      body: await file.arrayBuffer(),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.asset?.storage_path || null;
+  }
+
+  // Go to Step 2 Preview (real auth + real Modal orchestrator)
+  $('btnGoPreview').addEventListener('click', async () => {
+    const brief = ($('promptInput')?.value || '').trim();
+    if (!brief) {
+      $('promptInput')?.focus();
+      showToast('Describe primero tu producto o idea de anuncio.');
+      return;
+    }
+    if (cloneFile && !$('cloneConsent').checked) {
+      $('settingsPopover').hidden = false;
+      showToast('Marca la casilla confirmando que es tu voz.');
+      return;
+    }
+
+    const mod = refAttachment
+      ? 'reference_faithful'
+      : pickedStyle && ['ugc_realista', 'pixar_3d', 'claymation', 'skeleton_3d', 'lego_3d', 'producto_pro'].includes(pickedStyle.mod)
+        ? pickedStyle.mod
+        : 'ugc_realista';
+
+    const durMap = { '30 s': 30, '1 min': 60, '2 min': 120, '3 min': 180 };
+    const targetSeconds = durMap[selectedDurLabel] || 35;
+
+    // Require signed-in account before spending preview compute
+    if (!currentSession) {
+      try {
+        sessionStorage.setItem('cr_studio_draft', JSON.stringify({ brief, mod, selectedVoiceId, targetSeconds }));
+      } catch {}
+      showToast('Inicia sesión para guardar y generar tu vista previa…');
+      setTimeout(() => { window.location.href = '/cuenta/?next=estudio'; }, 600);
+      return;
+    }
+
+    $('prepModal').classList.add('open');
+    $('prep1s').textContent = 'Subiendo…';
+    try {
+      const [productAssetPath, customVoicePath] = await Promise.all([
+        productFileObj ? uploadFileToStudio(productFileObj, 'image') : Promise.resolve(null),
+        cloneFile ? uploadFileToStudio(cloneFile, 'voice') : Promise.resolve(null),
+      ]);
+      $('prep1').classList.add('done');
+      $('prep1s').textContent = '✓ Listo';
+      $('prep2s').textContent = 'Enviando a GPU…';
+
+      const created = await apiRequest('/api/studio-preview', {
+        method: 'POST',
+        body: {
+          action: 'create_and_prepare',
+          brief,
+          styleModule: mod,
+          voiceId: selectedVoiceId,
+          aspectRatio: '9:16',
+          targetSeconds,
+          productAssetPath,
+          customVoicePath,
+        },
+      });
+      $('prep2').classList.add('done');
+      $('prep2s').textContent = '✓ En cola';
+      $('prep3').classList.add('done');
+      $('prep3s').textContent = '✓ Abriendo…';
+      window.location.href = `/estudio/preview/?project=${encodeURIComponent(created.projectId)}`;
+    } catch (err) {
+      $('prepModal').classList.remove('open');
+      if (err?.code === 'UNAUTHORIZED') {
+        window.location.href = '/cuenta/?next=estudio';
+        return;
+      }
+      if (['INSUFFICIENT_VIDEO_SECONDS', 'PREVIEW_REQUIRES_ACTIVE_PLAN'].includes(err?.code)) {
+        showToast('Necesitas un paquete activo para crear previews. Abriendo Planes…');
+        setTimeout(() => { window.location.href = '/planes/'; }, 1100);
+        return;
+      }
+      showToast(err?.message || 'No pudimos iniciar tu vista previa. Intenta de nuevo.');
+    }
+  });
+
+  refreshSettingsLabel();
+})();

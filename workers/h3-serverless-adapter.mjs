@@ -1,10 +1,12 @@
 import {H3Adapter} from './h3-adapter.mjs';
 import {H3_LIMITS,realClock} from '../src/h3-lifecycle.js';
 // Runs on CPU. Endpoint health, not a warm GPU, controls queue availability.
+const APPROVED_GPU_POOLS = new Set(['ADA_32_PRO', 'HOPPER_80', 'BLACKWELL_96', 'AMPERE_80', 'ADA_48_PRO']);
 export class H3ServerlessAdapter {
-  constructor({endpointId,apiKey,controlApiKey,autoWake=false,fetchImpl=fetch,clock=realClock}) {
+  constructor({endpointId,apiKey,controlApiKey,autoWake=false,maxWorkers=3,fetchImpl=fetch,clock=realClock}) {
     if(!/^[a-zA-Z0-9]{8,40}$/.test(endpointId||'')||!apiKey)throw Error('H3_SERVERLESS_CONFIG');
-    this.endpointId=endpointId;this.key=apiKey;this.controlKey=controlApiKey;this.fetch=fetchImpl;this.directUpload=true;this.clock=clock;this.autoWake=autoWake;
+    if(!Number.isInteger(maxWorkers)||maxWorkers<1||maxWorkers>4)throw Error('H3_SERVERLESS_CONFIG');
+    this.endpointId=endpointId;this.key=apiKey;this.controlKey=controlApiKey;this.fetch=fetchImpl;this.directUpload=true;this.clock=clock;this.autoWake=autoWake;this.maxWorkers=maxWorkers;
   }
   async request(path,body) {
     const response=await this.fetch(`https://api.runpod.ai/v2/${this.endpointId}/${path}`,{
@@ -78,21 +80,22 @@ export class H3ServerlessAdapter {
   async ensureActive(assertLease=()=>{}) {
     if(!this.autoWake)return;
     const check=endpoint=>{
+      const pools=endpoint.gpu?.pools||[];
       if(endpoint.id!==this.endpointId||endpoint.gpu?.count!==1
-        ||endpoint.gpu?.pools?.length!==1||endpoint.gpu.pools[0]!=='ADA_32_PRO'
-        ||endpoint.workers?.min!==0||![0,1].includes(endpoint.workers?.max))throw Error('H3_ACTIVATION_CONFIG');
+        ||pools.length<1||pools.some(p=>!APPROVED_GPU_POOLS.has(p))
+        ||endpoint.workers?.min!==0||!Number.isInteger(endpoint.workers?.max)||endpoint.workers.max<0||endpoint.workers.max>this.maxWorkers)throw Error('H3_ACTIVATION_CONFIG');
     };
     const before=await this.control('',undefined,assertLease);check(before);
-    if(before.workers.max===0){
-      // Enable exactly one 5090 on demand. min=0 means no warm idle worker.
+    if(before.workers.max<this.maxWorkers){
+      // Enable parallel flex workers on demand (min=0 guarantees $0/hr idle).
       // Never replace the endpoint, GPU type, container, model cache or secrets.
-      try{await this.control('',{workers:{min:0,max:1}},assertLease);}catch(error){
+      try{await this.control('',{workers:{min:0,max:this.maxWorkers}},assertLease);}catch(error){
         if(error.message==='LEASE_LOST'||error.code==='LEASE_LOST')throw error;
         // A lost PATCH acknowledgement is reconciled with a read, not a second rental.
       }
     }
     const after=await this.control('',undefined,assertLease);check(after);
-    if(after.workers.max!==1)throw Object.assign(Error('H3_ACTIVATION_UNCONFIRMED'),{retryable:true});
+    if(after.workers.max<1)throw Object.assign(Error('H3_ACTIVATION_UNCONFIRMED'),{retryable:true});
   }
   async shutdownAndVerify(assertLease=()=>{}){
     const before=await this.control('',undefined,assertLease);

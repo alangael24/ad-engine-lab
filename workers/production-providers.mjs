@@ -95,7 +95,12 @@ export function createProductionProviders(env,{fetchImpl=fetch}={}){
    if(!['9:16','16:9','1:1'].includes(project.data.aspectRatio))fail('PRODUCTION_INVALID');
    const packet=imagePacket(project,plan,index,{anchor,previous}),ids=packet.references.map(x=>x.assetId);
    if(env.PRODUCTION_IMAGE_PROVIDER==='qwen'){
-    return qwenImage({prompt:imageDirection(project,plan,index,packet)+(packet.includeFilmstrip&&project.referenceEvidence?.[0]?'\nThe final attached filmstrip is STYLE/PROGRESSION ONLY for visible entities; exclude source identities, claims and offscreen objects.':''),size:{'9:16':'1024x1536','16:9':'1536x1024','1:1':'1024x1024'}[project.data.aspectRatio],references:ids,includeFilmstrip:packet.includeFilmstrip&&!!project.referenceEvidence?.[0],invoke});
+    try{
+     return await qwenImage({prompt:imageDirection(project,plan,index,packet)+(packet.includeFilmstrip&&project.referenceEvidence?.[0]?'\nThe final attached filmstrip is STYLE/PROGRESSION ONLY for visible entities; exclude source identities, claims and offscreen objects.':''),size:{'9:16':'1024x1536','16:9':'1536x1024','1:1':'1024x1024'}[project.data.aspectRatio],references:ids,includeFilmstrip:packet.includeFilmstrip&&!!project.referenceEvidence?.[0],invoke},{maxWaitMs:Number(env.QWEN_IMAGE_FALLBACK_WAIT_MS||180000)});
+    }catch(err){
+     if(env.PRODUCTION_IMAGE_FALLBACK!=='openai'||!env.OPENAI_API_KEY||!['QWEN_DISABLED','QWEN_IMAGE_WAIT_TIMEOUT','QWEN_IMAGE_FAILED'].includes(err?.message))throw err;
+     console.warn(JSON.stringify({event:'production_image_fallback',from:'qwen',to:'openai',reason:err.message,jobId,index}));
+    }
    }
    const form=new FormData();const model=env.PRODUCTION_IMAGE_MODEL||productionWorkflow(env).imageModel;form.set('model',model);if(model==='gpt-image-1.5')form.set('input_fidelity','high');form.set('prompt',imageDirection(project,plan,index,packet)+(packet.includeFilmstrip&&project.referenceEvidence?.[0]?'\nThe final attached filmstrip is STYLE/PROGRESSION ONLY for visible entities; exclude source identities, claims and offscreen objects.':''));const quality=env.PRODUCTION_IMAGE_QUALITY||'medium';if(!['low','medium','high'].includes(quality))fail('PRODUCTION_INVALID');form.set('quality',quality);form.set('output_format','png');form.set('n','1');
    form.set('size',{'9:16':'1024x1536','16:9':'1536x1024','1:1':'1024x1024'}[project.data.aspectRatio]);

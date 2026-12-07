@@ -3,6 +3,7 @@ import {productionPromptFetch,productionPromptModel} from './production-vision.j
 // MiniMax H3 base/keyframe guide, reviewed 2026-09-16:
 // https://github.com/MiniMax-AI/MiniMax-H3/blob/35491cdba2adfe62a510f725e8619f8e58783ea2/skills/h3-prompt-writing/references/base-en.txt
 import {creativeGuide} from '../assets/creative-formats.js';
+import {getStyleModule} from './style-modules.js';
 import {readEvents} from '../assets/chat-stream.js';
 import {ApiError,UUID} from './generations.js';
 const fail=code=>{throw Object.assign(Error(code),{code});};
@@ -13,11 +14,15 @@ export function sceneVideoContext(project,sceneId,instruction=''){
  const scenes=project.data.scenes,index=scenes.findIndex(s=>s.id===sceneId);if(index<0)fail('STUDIO_NOT_FOUND');
  const scene=scenes[index],used=scene.end-scene.start;
  if(!Number.isFinite(used)||used<.5||used>15)fail('STUDIO_TIMELINE');
+ const transition=index>0&&scene.transition==='continue'?'continue':'cut';
+ const styleModule=getStyleModule(project.data.styleModule||null);
  const referenceId=scene.imageAssetId||project.brand_snapshot?.productAssetId||null;
- const neighbor=s=>s?{text:s.text,visual:s.visual,motion:s.motion||'',shotContract:s.shotContract||null}:null;
- return {mode:referenceId?'I2VA':'T2VA',referenceId,generatedDuration:Math.min(15,Math.ceil(used/5)*5),usedDuration:used,
+ const neighbor=s=>s?{text:s.text,visual:s.visual,motion:s.motion||'',transition:s.transition||'cut',shotContract:s.shotContract||null}:null;
+ return {mode:referenceId?'I2VA':'T2VA',referenceId,transition,chainFromPreviousFrame:transition==='continue',generatedDuration:Math.min(15,Math.ceil(used/5)*5),usedDuration:used,
   projectMemory:creativeContext(project),brand:project.brand_snapshot,scene:neighbor(scene),continuity:project.data.videoContinuity||'',
-  previous:neighbor(scenes[index-1]),next:neighbor(scenes[index+1]),creativeGuide:creativeGuide(project.data.creative,project.data),referenceNotes:project.data.referenceNotes,correction:instruction};
+  previous:neighbor(scenes[index-1]),next:neighbor(scenes[index+1]),creativeGuide:creativeGuide(project.data.creative,project.data),
+  styleModule:styleModule?{id:styleModule.id,motionSafetyRule:styleModule.motionSafetyRule,continuityRule:styleModule.continuityRule}:null,
+  referenceNotes:project.data.referenceNotes,correction:instruction};
 }
 const invalid=reason=>{throw Object.assign(Error('H3_PROMPT_INVALID'),{code:'H3_PROMPT_INVALID',reason});};
 export function formatH3Prompt(raw,hasImage){

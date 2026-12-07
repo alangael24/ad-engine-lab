@@ -1,6 +1,7 @@
 import {spawn} from 'node:child_process';
 import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
 import {resolve} from 'node:path';
+import {healClipVibrationIfNeeded} from './video-devibrate.mjs';
 export async function command(bin,args,{signal}={}){
  return new Promise((yes,no)=>{const p=spawn(bin,args,{stdio:['ignore','pipe','pipe'],signal});let out='',err='';p.stdout.on('data',x=>{out=(out+x).slice(-1000000);});p.stderr.on('data',x=>{err=(err+x).slice(-50000);});p.on('error',no);p.on('close',code=>code===0?yes(out):no(new Error(`${bin} failed (${code}): ${err.slice(-1200)}`)));});
 }
@@ -16,9 +17,9 @@ export function subtitles(scenes,w,h){
 }
 export async function renderTimeline(manifest,directory,{signal}={}){
  const work=resolve(directory);await mkdir(work,{recursive:true});const options={signal};
- if(!Array.isArray(manifest.scenes)||!manifest.scenes.length||manifest.scenes.length>24)throw Error('Invalid storyboard');
+ if(!Array.isArray(manifest.scenes)||!manifest.scenes.length||manifest.scenes.length>75)throw Error('Invalid storyboard');
  const size={'9:16':[1080,1920],'16:9':[1920,1080],'1:1':[1080,1080]}[manifest.aspectRatio];if(!size)throw Error('Invalid ratio');const [w,h]=size;
- let previous=0;for(const s of manifest.scenes){if(Math.abs(s.start-previous)>.025||s.end-s.start<.5||s.end-s.start>15||s.end>120)throw Error('Invalid scene timing');previous=s.end;}
+ let previous=0;for(const s of manifest.scenes){if(Math.abs(s.start-previous)>.025||s.end-s.start<.5||s.end-s.start>15||s.end>300)throw Error('Invalid scene timing');previous=s.end;}
  const audio=await probe(manifest.narration.path,options),audioStream=audio.streams.find(x=>x.codec_type==='audio');
  if(!audioStream)throw Error('Narration timing mismatch');
  const mapped=manifest.scenes.some(s=>s.narrationStart!=null);
@@ -34,8 +35,9 @@ export async function renderTimeline(manifest,directory,{signal}={}){
  const list=[];for(const [i,s] of manifest.scenes.entries()){
   const info=await probe(s.path,options),video=info.streams.find(x=>x.codec_type==='video');
   if(!video||video.width>4096||video.height>4096||Number(info.format.duration)<s.end-s.start-.05)throw Error('Invalid or short clip');
+  const healed=await healClipVibrationIfNeeded(resolve(s.path),resolve(work,`healed-${String(i).padStart(2,'0')}.mp4`)).catch(()=>({path:s.path}));
   const file=resolve(work,`part-${String(i).padStart(2,'0')}.mp4`),frames=Math.round(s.end*24)-Math.round(s.start*24);
-  await command('ffmpeg',['-v','error','-y','-protocol_whitelist','file,pipe','-i',s.path,'-an','-vf',`fps=24,scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`,'-frames:v',String(frames),'-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','12288',file],options);
+  await command('ffmpeg',['-v','error','-y','-protocol_whitelist','file,pipe','-i',healed.path,'-an','-vf',`fps=24,scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1`,'-frames:v',String(frames),'-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-video_track_timescale','12288',file],options);
   list.push(`file '${file.replaceAll("'","'\\''")}'`);
  }
  const concat=resolve(work,'concat.txt'),picture=resolve(work,'picture.mp4'),ass=resolve(work,'captions.ass'),final=resolve(work,'final.mp4');
@@ -44,6 +46,6 @@ export async function renderTimeline(manifest,directory,{signal}={}){
  // Voice is continuous across picture edits. Only its outer edges receive fades.
  await command('ffmpeg',['-v','error','-y','-i',picture,'-i',narrationPath,'-map','0:v:0','-map','1:a:0','-vf',`ass=filename='${ass.replaceAll("'","\\'").replaceAll(':','\\:')}'`,'-af',`loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:d=0.03,afade=t=out:st=${Math.max(0,previous-.03)}:d=0.03,apad`,'-t',String(Math.round(previous*24)/24),'-r','24','-c:v','libx264','-preset','fast','-crf','18','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-ar','48000','-movflags','+faststart',final],options);
  const meta=await probe(final,options);if(Math.abs(Number(meta.format.duration)-Math.round(previous*24)/24)>.05)throw Error('Final timing mismatch');
- if((await stat(final)).size>52428800)throw Error('Render exceeds 50 MB');
+ if((await stat(final)).size>157286400)throw Error('Render exceeds 150 MB');
  await command('ffmpeg',['-v','error','-i',final,'-f','null','-'],options);return {path:final,meta};
 }

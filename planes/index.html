@@ -16,54 +16,78 @@
       <h1>Un anuncio completo.<br><span>Sin hacerlo todo tú.</span></h1>
       <p>Describe tu idea o trae tu guion. Recibe un video con voz, animación y edición, listo para descargar y probar.</p>
     </div>
-    <div class="billing-pill">Un solo pago <span>Sin suscripción</span></div>
-    <div class="package-grid">
-      <section class="plan-card" aria-labelledby="minute-1">
-        <div class="plan-topline"><span class="plan-label">TU PRIMER ANUNCIO</span></div>
-        <h2 id="minute-1">1 anuncio completo</h2>
-        <p class="plan-purpose">Convierte esa idea que tienes en un video.</p>
-        <div class="plan-price">$500 <span>MXN</span></div>
-        <p class="price-detail">Todo incluido. Un solo pago.</p>
+    <div class="billing-pill">Pago único o mensual <span>Sin plazos forzosos</span></div>
+    <div class="package-grid package-grid-4">
+      <section class="plan-card" aria-labelledby="plan-prueba">
+        <div class="plan-topline"><span class="plan-label">PARA PROBAR</span></div>
+        <h2 id="plan-prueba">Prueba</h2>
+        <p class="plan-purpose">Valida el flujo con tu producto sin suscripción.</p>
+        <div class="plan-price">$299 <span>MXN</span></div>
+        <p class="price-detail"><strong>1 anuncio de 1 min</strong> (60 s) · pago único</p>
         <ul class="package-includes">
-          <li>Un anuncio de <strong>un minuto</strong>, listo para lanzar.</li>
-          <li>Guion, imágenes, voz y animación</li>
-          <li>Edición, subtítulos y descarga</li>
+          <li>1 anuncio completo de hasta 60 segundos</li>
+          <li>Guion, subtítulos y 12+ voces LATAM</li>
+          <li>Referencia de producto real en 720p</li>
+          <li>Descarga directa sin marca de agua</li>
         </ul>
-        <button type="button" class="on-button" data-plan="minute_1" data-label="Crear mi anuncio →" disabled>Comprobando cuenta…</button>
+        <button type="button" class="on-button" data-plan="prueba_299" data-label="Elegir Prueba →" disabled>Comprobando cuenta…</button>
       </section>
-      <section class="plan-card featured" aria-labelledby="minute-3">
-        <div class="plan-topline"><span class="plan-label">PRUEBA MÁS IDEAS</span><span class="plan-value">Ahorras $500</span></div>
-        <h2 id="minute-3">3 anuncios completos</h2>
-        <p class="plan-purpose">Prueba distintos hooks y ángulos de venta.</p>
-        <div class="plan-price">$1,000 <span>MXN</span></div>
-        <p class="price-detail"><strong>$333.33 por anuncio</strong> · pago único</p>
+
+      <section class="plan-card" aria-labelledby="plan-pack3">
+        <div class="plan-topline"><span class="plan-label">PAGO ÚNICO</span><span class="plan-value">Ahorras $298</span></div>
+        <h2 id="plan-pack3">Pack 3 anuncios</h2>
+        <p class="plan-purpose">Prueba tres ángulos o hooks distintos en tu campaña.</p>
+        <div class="plan-price" id="pack3-price">$599 <span>MXN</span></div>
+        <p class="price-detail" id="pack3-detail"><strong>$200 MXN por anuncio</strong> (180 s) · pago único</p>
         <ul class="package-includes">
-          <li>3 anuncios de <strong>un minuto</strong>, listos para lanzar.</li>
-          <li>Guion, imágenes, voz y animación</li>
-          <li>Edición, subtítulos y descarga</li>
+          <li>3 anuncios de 1 min o 6 de 30 s</li>
+          <li>Combina estilos: UGC, demo y 3D</li>
+          <li>12+ voces LATAM y regeneración por escena</li>
+          <li>Saldo sin vencimiento</li>
         </ul>
-        <button type="button" class="on-button" data-plan="minute_3" data-label="Crear mis 3 anuncios →" disabled>Comprobando cuenta…</button>
+        <label class="voice-addon" for="pack3-voice-addon">
+          <input type="checkbox" id="pack3-voice-addon" />
+          <span><strong>+ Clona tu voz</strong> (+$49 MXN)</span>
+        </label>
+        <button type="button" class="on-button" id="pack3-cta" data-plan="pack3_599" data-label="Elegir Pack 3 →" disabled>Comprobando cuenta…</button>
       </section>
-      <section class="plan-card" aria-labelledby="minute-8">
-        <div class="plan-topline"><span class="plan-label">MEJOR PRECIO POR ANUNCIO</span><span class="plan-value">Ahorras $2,000</span></div>
-        <h2 id="minute-8">8 anuncios completos</h2>
-        <p class="plan-purpose">Ten más creativos para lanzar y comparar.</p>
-        <div class="plan-price">$2,000 <span>MXN</span></div>
-        <p class="price-detail"><strong>$250 por anuncio</strong> · pago único</p>
+
+      <section class="plan-card featured" aria-labelledby="plan-growth">
+        <div class="plan-topline"><span class="plan-label">RECOMENDADO</span><span class="plan-value">$99 / anuncio</span></div>
+        <h2 id="plan-growth">Growth</h2>
+        <p class="plan-purpose">Para tiendas activas en Meta y TikTok que testean cada semana.</p>
+        <div class="plan-price">$990 <span>MXN / mes</span></div>
+        <p class="price-detail"><strong>10 anuncios al mes</strong> (600 s) · cancela cuando quieras</p>
         <ul class="package-includes">
-          <li>8 anuncios de <strong>un minuto</strong>, listos para lanzar.</li>
-          <li>Guion, imágenes, voz y animación</li>
-          <li>Edición, subtítulos y descarga</li>
+          <li>10 anuncios de 1 min cada mes</li>
+          <li><strong>1 voz clonada propia incluida</strong> (audio de 10 s)</li>
+          <li>Generación en paralelo</li>
+          <li>Créditos acumulables mientras sigas activo</li>
         </ul>
-        <button type="button" class="on-button" data-plan="minute_8" data-label="Crear mis 8 anuncios →" disabled>Comprobando cuenta…</button>
+        <button type="button" class="on-button" data-plan="growth_990" data-label="Empezar Growth →" disabled>Comprobando cuenta…</button>
+      </section>
+
+      <section class="plan-card" aria-labelledby="plan-agencia">
+        <div class="plan-topline"><span class="plan-label">VOLUMEN Y MARCAS</span><span class="plan-value">$83 / anuncio</span></div>
+        <h2 id="plan-agencia">Agencia</h2>
+        <p class="plan-purpose">Capacidad mensual para múltiples marcas y pruebas en volumen.</p>
+        <div class="plan-price">$2,490 <span>MXN / mes</span></div>
+        <p class="price-detail"><strong>30 anuncios al mes</strong> (1,800 s) · cancela cuando quieras</p>
+        <ul class="package-includes">
+          <li>30 anuncios de 1 min cada mes</li>
+          <li><strong>Hasta 10 voces clonadas</strong> para tus marcas</li>
+          <li>Hasta 4 colas simultáneas con prioridad GPU</li>
+          <li>Créditos acumulables mientras sigas activo</li>
+        </ul>
+        <button type="button" class="on-button" data-plan="agencia_2490" data-label="Elegir Agencia →" disabled>Comprobando cuenta…</button>
       </section>
     </div>
-    <p class="savings-note">Ahorro comparado con comprar los anuncios individualmente a $500 MXN.</p>
+    <p class="savings-note">Precios en pesos mexicanos (MXN). Cancela suscripciones mensuales en cualquier momento desde tu cuenta.</p>
     <section class="package-flex" aria-labelledby="flex-title">
       <div class="flex-icon" aria-hidden="true">↗</div>
       <div><h2 id="flex-title">¿Los prefieres más cortos? También puedes.</h2><p>Cada anuncio de 1 minuto puede convertirse en <strong>2 de 30 segundos</strong> o <strong>4 de 15 segundos</strong>. Si tu video dura menos, lo que sobra queda para el siguiente.</p></div>
     </section>
-    <details class="package-terms"><summary>Cómo se usa tu paquete</summary><p>Los paquetes incluyen 60, 180 o 480 segundos de video terminado. Cada video puede durar hasta 60 segundos. Solo descontamos su duración final, redondeada al segundo superior. Los recursos internos y los reintentos técnicos no consumen segundos extra.</p></details>
+    <details class="package-terms"><summary>Cómo se usa tu paquete</summary><p>Los paquetes incluyen 60, 180, 600 o 1,800 segundos de video terminado. Solo descontamos la duración final de tu video, redondeada al segundo superior. Los recursos internos y reintentos técnicos no consumen segundos extra.</p></details>
     <div class="plan-account"><p id="account-email" class="account-email">Comprobando tu cuenta…</p><p id="seconds-balance" class="account-email"></p></div>
     <p id="on-message" class="on-message" role="status" aria-live="polite"></p>
     <a class="studio-link" id="open-studio" href="/anuncios-lab/" hidden>Ir a mis anuncios →</a>
