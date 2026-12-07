@@ -5,6 +5,10 @@ const isPlans = document.body.dataset.onboarding === 'plans';
 const params = new URLSearchParams(location.search);
 const login = params.get('mode') === 'login';
 const next = ['editor','planes','estudio','ads-sales-v1','creator-v1','regalos','gift-orders','gift-admin','gift-checkout'].includes(params.get('next')) ? params.get('next') : 'tool';
+const VALID_PLANS = ['prueba_299', 'pack3_599', 'pack3_voice_648', 'growth_990', 'agencia_2490'];
+const rawPlan = params.get('plan');
+const selectedPlan = VALID_PLANS.includes(rawPlan) ? rawPlan : (VALID_PLANS.includes(sessionStorage.getItem('creative-rush-selected-plan')) ? sessionStorage.getItem('creative-rush-selected-plan') : '');
+if (VALID_PLANS.includes(rawPlan)) sessionStorage.setItem('creative-rush-selected-plan', rawPlan);
 if(next==='estudio')sessionStorage.setItem('creative-rush-return','estudio');
 if(next==='editor')sessionStorage.setItem('creative-rush-return','editor');
 if(next==='ads-sales-v1')sessionStorage.setItem('creative-rush-return','ads-sales-v1');
@@ -32,9 +36,37 @@ async function routeSession(session) {
     if(!isPlans&&next==='gift-orders'){sessionStorage.removeItem('creative-rush-return');location.replace('/regalos/pedido/');return;}
     if(!isPlans&&next==='regalos'){sessionStorage.removeItem('creative-rush-return');location.replace('/regalos/');return;}
     const account = await apiRequest('/api/account');
-    if (!isPlans) { location.replace(accountDestination(account, next)); return; }
+    if (!isPlans) {
+      const dest = accountDestination(account, next);
+      if (selectedPlan && dest.startsWith('/planes')) {
+        const sep = dest.includes('?') ? '&' : '?';
+        location.replace(`${dest}${sep}plan=${encodeURIComponent(selectedPlan)}`);
+        return;
+      }
+      location.replace(dest);
+      return;
+    }
     $('#account-email').textContent = account.email;
     document.querySelectorAll('[data-plan]').forEach(button=>{button.disabled=false;button.textContent=button.dataset.label;});
+    if (selectedPlan) {
+      const targetBtn = document.querySelector(`[data-plan="${selectedPlan}"]`) || (selectedPlan === 'pack3_voice_648' ? $('#pack3-cta') : null);
+      if (selectedPlan === 'pack3_voice_648' && $('#pack3-voice-addon')) {
+        $('#pack3-voice-addon').checked = true;
+        $('#pack3-voice-addon').dispatchEvent(new Event('change'));
+      }
+      if (targetBtn) {
+        const card = targetBtn.closest('.plan-card');
+        if (card) {
+          card.classList.add('plan-selected');
+          const banner = $('#selected-plan-banner');
+          const heading = card.querySelector('h2')?.textContent?.trim();
+          if (banner && heading) {
+            banner.textContent = `Plan preseleccionado: ${heading} — haz clic para continuar a Stripe`;
+            banner.hidden = false;
+          }
+        }
+      }
+    }
     $('#seconds-balance').textContent=account.seconds?.enabled?`${account.seconds.available} s disponibles · ${account.seconds.reserved} s en producción`:'';
     $('#signout').hidden = false;
     $('#open-studio').hidden = !account.hasPack; $('#open-studio').href=accountDestination(account);
