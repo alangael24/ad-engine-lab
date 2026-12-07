@@ -288,4 +288,34 @@ test('JS and Python EDITING_STYLE_PRESETS stay in 1:1 parity across all 8 preset
     assert.deepEqual(pyP.musicProfile, jsP.musicProfile);
     assert.deepEqual(pyP.hookTreatment, jsP.hookTreatment);
   }
+
+  // Enforce official Meta Reels/Stories 9:16 Safe Zone across all 8 presets (top >=16%, bottom >=32%, right >=16%)
+  const safeOut = execFileSync(
+    pyBin,
+    [
+      '-c',
+      [
+        'import sys',
+        `sys.path.insert(0, ${JSON.stringify(path.join(ROOT, 'workers/serverless'))})`,
+        'from editing_styles import EDITING_STYLE_PRESETS, build_styled_ass',
+        'for sid in EDITING_STYLE_PRESETS:',
+        '  ass = build_styled_ass([(1, "a.mp4", 3.0, "Texto seguro para Meta Reels y Stories")], sid, width=720, height=1280, hook_banner="GANCHO SEGURO")',
+        '  for line in ass.splitlines():',
+        '    if line.startswith("Style: Cap,"):',
+        '      p = line.split(",")',
+        '      ml, mr, mv, align = int(p[19]), int(p[20]), int(p[21]), int(p[18])',
+        '      assert ml >= 64, (sid, "MarginL", ml)',
+        '      assert mr >= 112, (sid, "MarginR Meta icons", mr)',
+        '      if align == 2: assert mv >= 400, (sid, "Bottom MarginV Meta CTA", mv)',
+        '      if align == 8: assert mv >= 200, (sid, "Top MarginV Meta header", mv)',
+        '    if line.startswith("Style: Hook,"):',
+        '      p = line.split(",")',
+        '      ml, mr, mv = int(p[19]), int(p[20]), int(p[21])',
+        '      assert ml >= 64 and mr >= 112 and mv >= 200, (sid, "Hook Meta Safe Zone", ml, mr, mv)',
+        'print("META_SAFE_ZONE_OK")',
+      ].join('\n'),
+    ],
+    { encoding: 'utf8' }
+  ).trim();
+  assert.equal(safeOut, 'META_SAFE_ZONE_OK');
 });

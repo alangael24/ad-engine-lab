@@ -554,9 +554,20 @@ def build_styled_ass(
     sub = profile["subtitleStyle"]
     hook = profile["hookTreatment"]
 
-    # Guaranteed safe horizontal margins (>= 64px) to prevent edge clipping on any screen
-    margin_lr = max(64, round(w * 0.09))
-    usable_width = max(120, w - 2 * margin_lr)
+    is_vertical = h > w
+
+    # Official Meta Reels / Stories / TikTok 9:16 Safe Zone:
+    #   - Top unsafe: 14% -> Hook banners start at 16%
+    #   - Bottom unsafe: 30-35% (CTA + ad copy + page name) -> Bottom captions sit at >=32% from bottom
+    #   - Right unsafe: 15% (Like/Comment/Share/Mute buttons) -> Right margin >=16% (>=112px @ 720w)
+    #   - Left safe margin: >=9% (>=64px @ 720w)
+    if is_vertical:
+        margin_l = max(64, round(w * 0.09))
+        margin_r = max(112, round(w * 0.16))
+    else:
+        margin_l = max(64, round(w * 0.08))
+        margin_r = max(64, round(w * 0.08))
+    usable_width = max(120, w - margin_l - margin_r)
 
     # Scale font proportionally to width/720 and cap so glyphs never overflow usable_width
     raw_fs = round(sub["fontSize"] * (w / 720.0))
@@ -571,20 +582,20 @@ def build_styled_ass(
 
     # Safe character budget per chunk from actual pixel width
     char_advance = scaled_fs * (0.62 if uppercase else 0.54)
-    max_chars = max(10, min(36, int(usable_width / max(8.0, char_advance))))
+    max_chars = max(10, min(34, int(usable_width / max(8.0, char_advance))))
 
     banner_text = _clean_ass_text(hook_banner or hook.get("bannerText") or "")
     show_banner = bool(hook.get("hasTopBanner")) and bool(banner_text)
 
     if position == "top":
         alignment = 8
-        margin_v = round(h * (0.19 if show_banner else 0.12))
+        margin_v = round(h * ((0.25 if show_banner else 0.16) if is_vertical else (0.18 if show_banner else 0.10)))
     elif position == "middle":
         alignment = 5
         margin_v = 0
     else:
         alignment = 2
-        margin_v = round(h * 0.16)
+        margin_v = round(h * (0.32 if is_vertical else 0.14))
 
     is_thin = profile["presetId"] in _THIN_STYLES and not uppercase
     bold_flag = 0 if is_thin else -1
@@ -615,11 +626,11 @@ def build_styled_ass(
         cap_primary = primary_ass
         cap_secondary = highlight_ass
 
-    # Hook banner style (Layer 1, top-center, zero-clipping margins >= 64)
+    # Hook banner style (Layer 1, strictly inside Meta top safe zone >=16% on vertical 9:16)
     banner_style_key = str(hook.get("bannerStyle") or "bold_gold_bar")
     banner_fg_hex, banner_bg_hex = _BANNER_PALETTES.get(banner_style_key, ("#000000", "#FFD700"))
-    banner_fs = max(18, min(round(w * 0.048), round(usable_width / 10.5)))
-    banner_margin_v = round(h * 0.08)
+    banner_fs = max(18, min(round(w * 0.044), round(usable_width / 11.0)))
+    banner_margin_v = round(h * (0.16 if is_vertical else 0.08))
     banner_fg_ass = hex_to_ass_color(banner_fg_hex, 1.0)
     banner_bg_ass = hex_to_ass_color(banner_bg_hex, 0.94)
 
@@ -723,9 +734,9 @@ def build_styled_ass(
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Cap,{font_name},{scaled_fs},{cap_primary},{cap_secondary},{style_outline_color},{style_back_color},"
         f"{bold_flag},0,0,0,100,100,0,0,{border_style},{outline_width},{shadow_depth},{alignment},"
-        f"{margin_lr},{margin_lr},{margin_v},1\n"
+        f"{margin_l},{margin_r},{margin_v},1\n"
         f"Style: Hook,DejaVu Sans,{banner_fs},{banner_fg_ass},{banner_fg_ass},{banner_bg_ass},{banner_bg_ass},"
-        f"-1,0,0,0,100,100,0,0,3,12,0,8,{margin_lr},{margin_lr},{banner_margin_v},1\n"
+        f"-1,0,0,0,100,100,0,0,3,12,0,8,{margin_l},{margin_r},{banner_margin_v},1\n"
         "\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
