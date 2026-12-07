@@ -491,8 +491,8 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,DejaVu Sans,{round(w*0.052)},&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,64,{115 if h > w else 64},{round(h*(0.32 if h > w else 0.14))},1
-Style: Hook,DejaVu Sans,{round(w*0.044)},&H00000000,&H00000000,&H0000D7FF,&H0000D7FF,-1,0,0,0,100,100,0,0,3,12,0,8,64,{115 if h > w else 64},{round(h*(0.16 if h > w else 0.08))},1
+Style: Cap,DejaVu Sans,{round(w*0.052)},&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,64,64,{round(h*(0.28 if h > w else 0.14))},1
+Style: Hook,DejaVu Sans,{round(w*0.046)},&H00000000,&H00000000,&H0000D7FF,&H0000D7FF,-1,0,0,0,100,100,0,0,3,12,0,8,64,64,{round(h*(0.15 if h > w else 0.08))},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
