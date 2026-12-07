@@ -1,0 +1,31 @@
+{
+  "name": "@creativerush/cli",
+  "version": "1.0.0",
+  "description": "Official zero-dependency CLI & MCP client for CreativeRush AI — generate 1-minute vertical video ads, voiceovers, storyboards, and MP4 renders from your terminal or AI coding agent.",
+  "type": "module",
+  "bin": {
+    "creativerush": "./creativerush.mjs"
+  },
+  "exports": {
+    ".": "./creativerush.mjs"
+  },
+  "files": [
+    "creativerush.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "creativerush",
+    "mcp",
+    "video-ads",
+    "ai-video",
+    "ugc",
+    "claude-code",
+    "cursor",
+    "cli"
+  ],
+  "license": "MIT",
+  "homepage": "https://creativerushai.com"
+}
