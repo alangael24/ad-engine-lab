@@ -1000,12 +1000,22 @@ async function handleInspect({ args, flags, auth, fetchImpl, emit }) {
   const lines = ['Website Inspection'];
   const brand = firstDefined(data?.brand, ctx.brand, data?.storeName, data?.title, data?.name);
   const product = firstDefined(data?.productTitle, firstProduct.name, firstProduct.title, data?.title);
-  const price = firstDefined(data?.price, data?.priceText, firstProduct.price, data?.offer?.price);
-  const currency = firstDefined(data?.currency, firstProduct.currency, data?.offer?.currency);
+  const rawPrice = firstDefined(ctx.price, data?.price, data?.priceText, firstProduct.price, data?.offer?.price);
+  const currency = firstDefined(
+    typeof rawPrice === 'object' && rawPrice ? rawPrice.currency : undefined,
+    data?.currency,
+    firstProduct.currency,
+    data?.offer?.currency,
+  );
+  const priceDisplay =
+    rawPrice && typeof rawPrice === 'object'
+      ? firstDefined(rawPrice.formatted, rawPrice.amount != null ? `$${rawPrice.amount}` : undefined)
+      : rawPrice;
   if (brand) lines.push(`  Brand:    ${brand}`);
   if (product && product !== brand) lines.push(`  Product:  ${product}`);
-  if (price != null) {
-    lines.push(`  Price:    ${price}${currency ? ` ${currency}` : ''}`);
+  if (priceDisplay != null) {
+    const suffix = currency && !String(priceDisplay).includes(String(currency)) ? ` ${currency}` : '';
+    lines.push(`  Price:    ${priceDisplay}${suffix}`);
   }
   const benefits = Array.isArray(data?.benefits)
     ? data.benefits
