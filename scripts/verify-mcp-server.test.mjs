@@ -22,6 +22,17 @@ import {
   handleMcpRequest,
 } from '../src/mcp-server.js';
 
+import {
+  AD_FORMATS,
+  listAdFormats,
+  getAdFormatById,
+} from '../src/ad-formats.js';
+
+import {
+  UPLOAD_SIZE_LIMITS,
+  handleUploadRequest,
+} from '../functions/api/upload.js';
+
 // ---------------------------------------------------------------------------
 // In-Memory Mock Supabase Client (supports tables, filters, RPC, storage, auth)
 // ---------------------------------------------------------------------------
@@ -46,6 +57,7 @@ function createMockSupabase({
 
   const rpcCalls = [];
   const signedUrlCalls = [];
+  const uploadCalls = [];
 
   function makeQuery(tableName) {
     const state = {
@@ -203,6 +215,7 @@ function createMockSupabase({
     tables,
     rpcCalls,
     signedUrlCalls,
+    uploadCalls,
     auth: {
       async getUser(jwt) {
         const user = jwtUsers[jwt];
@@ -223,6 +236,15 @@ function createMockSupabase({
     storage: {
       from(bucket) {
         return {
+          async upload(path, bytes, options = {}) {
+            uploadCalls.push({
+              bucket,
+              path,
+              sizeBytes: bytes?.byteLength ?? bytes?.length ?? 0,
+              options,
+            });
+            return { data: { path }, error: null };
+          },
           async createSignedUrl(path, expiresIn, options = {}) {
             signedUrlCalls.push({ bucket, path, expiresIn, options });
             const dl = options?.download ? '&download=1' : '';
@@ -474,7 +496,7 @@ test('MCP GET discovery, OPTIONS CORS preflight, initialize, ping, notifications
   assert.equal(discovery.version, MCP_SERVER_VERSION);
   assert.equal(discovery.protocol, 'mcp-streamable-http');
   assert.equal(discovery.endpoint, 'https://creativerushai.com/api/mcp');
-  assert.equal(discovery.tools.length, 9);
+  assert.equal(discovery.tools.length, 7);
 
   // initialize (no auth required)
   const initRes = await handleMcpRequest({
@@ -505,7 +527,7 @@ test('MCP GET discovery, OPTIONS CORS preflight, initialize, ping, notifications
   const pingBody = await pingRes.json();
   assert.deepEqual(pingBody.result, {});
 
-  // tools/list (no auth required) — verifies all 9 tools & valid JSON Schemas
+  // tools/list (no auth required) — verifies exact 7 laser-focused tools & valid JSON Schemas
   const listRes = await handleMcpRequest({
     request: makeMcpRpcRequest({ jsonrpc: '2.0', id: 3, method: 'tools/list' }),
     env: {},
@@ -513,19 +535,20 @@ test('MCP GET discovery, OPTIONS CORS preflight, initialize, ping, notifications
   assert.equal(listRes.status, 200);
   const listBody = await listRes.json();
   const tools = listBody.result.tools;
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 7);
   const expectedNames = [
     'list_voices',
     'list_editing_styles',
-    'estimate_ad_route',
-    'inspect_website',
-    'resolve_reference_url',
+    'list_ad_formats',
     'get_account_balance',
     'create_ad_preview',
     'render_ad_video',
     'get_production_status',
   ];
   assert.deepEqual(tools.map((t) => t.name), expectedNames);
+  assert.equal(tools.some((t) => t.name === 'inspect_website'), false);
+  assert.equal(tools.some((t) => t.name === 'resolve_reference_url'), false);
+  assert.equal(tools.some((t) => t.name === 'estimate_ad_route'), false);
   for (const tool of tools) {
     assert.equal(typeof tool.description, 'string');
     assert.ok(tool.description.length > 20);
@@ -538,7 +561,13 @@ test('MCP GET discovery, OPTIONS CORS preflight, initialize, ping, notifications
       }
     }
   }
-  assert.equal(MCP_TOOLS.length, 9);
+  assert.equal(MCP_TOOLS.length, 7);
+
+  // Removed legacy tools are rejected as unknown tools (-32602)
+  for (const removedName of ['inspect_website', 'resolve_reference_url', 'estimate_ad_route']) {
+    const removedRes = await callMcpTool(removedName, {});
+    assert.equal(removedRes.body.error.code, JSONRPC_ERRORS.INVALID_PARAMS, `${removedName} must not be exposed`);
+  }
 
   // Error handling: unknown method (-32601), unknown tool (-32602), parse error (-32700)
   const unknownMethodRes = await handleMcpRequest({
@@ -562,7 +591,7 @@ test('MCP GET discovery, OPTIONS CORS preflight, initialize, ping, notifications
 // 3. Public MCP Tools End-to-End (No Auth Required)
 // ---------------------------------------------------------------------------
 
-test('Public tools (list_voices, list_editing_styles, estimate_ad_route) succeed without auth', async () => {
+test('Public tools (list_voices, list_editing_styles, list_ad_formats) succeed without auth', async () => {
   // 1. list_voices
   const voicesRes = await callMcpTool('list_voices', {});
   assert.equal(voicesRes.status, 200);
@@ -587,45 +616,54 @@ test('Public tools (list_voices, list_editing_styles, estimate_ad_route) succeed
   assert.ok(stylesData.editingStyles.some((s) => s.id === 'hormozi_bold'));
   assert.ok(Array.isArray(stylesData.styleModules) && stylesData.styleModules.length >= 6);
 
-  // 3. estimate_ad_route (single cold scene vs face consistency vs batch)
-  const denseProductRes = await callMcpTool('estimate_ad_route', {
-    isProduct: true,
-    productType: 'supplement bottle with nutrition facts',
-    labelDensity: 'dense',
-    batchSize: 1,
-    containerWarm: true,
-  });
-  const denseData = JSON.parse(denseProductRes.body.result.content[0].text);
-  assert.equal(denseData.ok, true);
-  assert.equal(denseData.route.category, 'product_dense');
-  assert.equal(denseData.route.primaryProvider, 'nano_banana');
-  assert.equal(denseData.route.resolution, '2K');
-  assert.equal(denseData.cost.unitCostMxn, 2.04);
+  // 3. list_ad_formats (all 13 proven Meta Ad Library formats + filtering)
+  assert.equal(AD_FORMATS.length, 13);
+  assert.equal(Object.isFrozen(AD_FORMATS), true);
+  assert.equal(getAdFormatById('skeleton_bathroom_hook')?.recommendedEditingStyle, 'hormozi_bold');
+  assert.equal(getAdFormatById('does_not_exist'), null);
 
-  const faceConsistencyRes = await callMcpTool('estimate_ad_route', {
-    hasFaceReference: true,
-    containerWarm: false,
-    batchSize: 1,
-    hasGeminiKey: true,
-  });
-  const faceData = JSON.parse(faceConsistencyRes.body.result.content[0].text);
-  assert.equal(faceData.route.category, 'character_consistency');
-  assert.equal(faceData.route.primaryProvider, 'modal_h3_image');
-  assert.deepEqual(faceData.route.chain, ['modal_h3_image']);
+  const formatsRes = await callMcpTool('list_ad_formats', {});
+  assert.equal(formatsRes.status, 200);
+  assert.equal(formatsRes.body.result.isError, false);
+  const formatsData = JSON.parse(formatsRes.body.result.content[0].text);
+  assert.equal(formatsData.ok, true);
+  assert.equal(formatsData.count, 13);
+  assert.equal(formatsData.formats.length, 13);
 
-  const batchRes = await callMcpTool('estimate_ad_route', {
-    containerWarm: true,
-    scenes: [
-      { id: 's1', sceneRole: 'hook', styleModule: 'ugc_realista' },
-      { id: 's2', isProduct: true, labelDensity: 'dense', productType: 'supplement' },
-      { id: 's3', styleModule: 'pixar_3d' },
-    ],
-  });
-  const batchData = JSON.parse(batchRes.body.result.content[0].text);
-  assert.equal(batchData.ok, true);
-  assert.equal(batchData.mode, 'batch');
-  assert.equal(batchData.sceneCount, 3);
-  assert.ok(batchData.totalEstimatedCostMxn > 0);
+  const expectedFormatIds = [
+    'skeleton_bathroom_hook',
+    'warehouse_gloved_unboxing',
+    'hospital_medical_drama',
+    'whiteboard_2d_explainer',
+    'dark_authority_monologue',
+    'podcast_studio_clip',
+    'low_angle_temptation_pov',
+    'biocgi_internal_mechanism',
+    'slice_of_life_skit',
+    'kitchen_science_demo',
+    'kitchen_ingredient_educator',
+    'pixar_mascot_battle',
+    'golden_hour_editorial_hero',
+  ];
+  assert.deepEqual(formatsData.formats.map((f) => f.id), expectedFormatIds);
+
+  // Filter by hasProduct: true (4 formats)
+  const productFormatsRes = await callMcpTool('list_ad_formats', { hasProduct: true });
+  const productFormats = JSON.parse(productFormatsRes.body.result.content[0].text);
+  assert.equal(productFormats.count, 4);
+  assert.equal(productFormats.formats.every((f) => f.hasProduct === true), true);
+
+  // Filter by category: 'authority' (2 formats)
+  const authorityRes = await callMcpTool('list_ad_formats', { category: 'authority' });
+  const authorityData = JSON.parse(authorityRes.body.result.content[0].text);
+  assert.equal(authorityData.count, 2);
+  assert.deepEqual(authorityData.formats.map((f) => f.id), [
+    'dark_authority_monologue',
+    'podcast_studio_clip',
+  ]);
+
+  // Direct helper check with combined filters
+  assert.equal(listAdFormats({ category: 'educational', hasProduct: true }).length, 1);
 });
 
 // ---------------------------------------------------------------------------
@@ -654,8 +692,6 @@ test('Protected tools reject missing and revoked tokens with JSON-RPC -32001', a
 
   const protectedToolCalls = [
     ['get_account_balance', {}],
-    ['inspect_website', { url: 'https://mitienda.mx/producto' }],
-    ['resolve_reference_url', { url: 'https://cdn.brand.mx/ad.mp4' }],
     ['create_ad_preview', { brief: 'Suplemento de magnesio para dormir mejor' }],
     ['render_ad_video', { projectId: '33333333-3333-4333-8333-333333333333' }],
     ['get_production_status', { projectId: '33333333-3333-4333-8333-333333333333' }],
@@ -676,7 +712,7 @@ test('Protected tools reject missing and revoked tokens with JSON-RPC -32001', a
   }
 });
 
-test('Protected tools succeed end-to-end with valid cr_live_ token: balance, inspect_website, resolve_reference_url, preview, render, status', async () => {
+test('Protected tools succeed end-to-end with valid cr_live_ token: balance, adFormatId preview defaults, preview, render, status', async () => {
   const userId = '44444444-4444-4444-8444-444444444444';
   const activeToken = generateApiToken();
   const modalDispatches = [];
@@ -740,54 +776,6 @@ test('Protected tools succeed end-to-end with valid cr_live_ token: balance, ins
   const mockFetch = async (url, init = {}) => {
     const href = String(url);
 
-    // Cloudflare DoH lookup for inspect_website SSRF guard
-    if (href.startsWith('https://cloudflare-dns.com/dns-query')) {
-      const type = new URL(href).searchParams.get('type');
-      return new Response(
-        JSON.stringify({
-          Answer: type === 'A' ? [{ type: 1, data: '93.184.216.34' }] : [],
-        }),
-        { status: 200, headers: { 'content-type': 'application/dns-json' } },
-      );
-    }
-
-    // Storefront HTML for inspect_website
-    if (href === 'https://vitaplus.mx/products/magnesio-pro') {
-      const html = `<!doctype html><html><head>
-        <title>Magnesio Pro Nocturno | VitaPlus MX</title>
-        <meta property="og:site_name" content="VitaPlus MX" />
-        <meta property="og:type" content="product" />
-        <meta property="og:title" content="Magnesio Pro Nocturno" />
-        <meta name="description" content="Fórmula de bisglicinato de magnesio para descanso profundo." />
-        <meta property="og:image" content="https://vitaplus.mx/img/magnesio.jpg" />
-        <script type="application/ld+json">${JSON.stringify({
-          '@type': 'Product',
-          name: 'Magnesio Pro Nocturno',
-          description: 'Bisglicinato de magnesio puro de alta absorción.',
-          image: 'https://vitaplus.mx/img/magnesio.jpg',
-          offers: { '@type': 'Offer', price: '499', priceCurrency: 'MXN' },
-        })}</script>
-      </head><body><main>
-        <h1>Magnesio Pro Nocturno</h1>
-        <ul>
-          <li>Mejora la calidad del sueño desde la primera semana</li>
-          <li>Garantía de satisfacción de 30 días y envío gratis</li>
-        </ul>
-      </main></body></html>`;
-      return new Response(html, {
-        status: 200,
-        headers: { 'content-type': 'text/html; charset=utf-8' },
-      });
-    }
-
-    // Direct MP4 HEAD probe for resolve_reference_url
-    if (href === 'https://cdn.vitaplus.mx/winner-ad.mp4' && init.method === 'HEAD') {
-      return new Response(null, {
-        status: 200,
-        headers: { 'content-type': 'video/mp4', 'content-length': '4200000' },
-      });
-    }
-
     // Modal orchestrator dispatch
     if (href === env.MODAL_ORCHESTRATOR_URL) {
       const payload = JSON.parse(init.body);
@@ -797,7 +785,7 @@ test('Protected tools succeed end-to-end with valid cr_live_ token: balance, ins
           ok: true,
           queued: true,
           action: payload.action,
-          callId: `fc-${payload.action}-001`,
+          callId: `fc-${payload.action}-${String(modalDispatches.length).padStart(3, '0')}`,
         }),
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
@@ -816,37 +804,40 @@ test('Protected tools succeed end-to-end with valid cr_live_ token: balance, ins
   assert.equal(bal.voiceClonesQuota, 2);
   assert.deepEqual(bal.recentProjects, []);
 
-  // 2. inspect_website
-  const webRes = await callMcpTool(
-    'inspect_website',
-    { url: 'https://vitaplus.mx/products/magnesio-pro' },
+  // 2. create_ad_preview with adFormatId resolves recommended defaults when voiceId/editingStyleId omitted
+  const formatPrevRes = await callMcpTool(
+    'create_ad_preview',
+    {
+      brief: 'Empaque ASMR en bodega para café de especialidad en grano.',
+      adFormatId: 'warehouse_gloved_unboxing',
+    },
     { token: activeToken, db, env, fetchImpl: mockFetch },
   );
-  assert.equal(webRes.status, 200);
-  const web = JSON.parse(webRes.body.result.content[0].text);
-  assert.equal(web.ok, true);
-  assert.equal(web.brand, 'VitaPlus MX');
-  assert.equal(web.websiteContext.price.amount, 499);
-  assert.equal(web.websiteContext.price.currency, 'MXN');
-  assert.ok(web.promptContext.includes('VitaPlus MX'));
+  assert.equal(formatPrevRes.status, 200);
+  const formatPrev = JSON.parse(formatPrevRes.body.result.content[0].text);
+  assert.equal(formatPrev.ok, true);
+  assert.equal(formatPrev.adFormatId, 'warehouse_gloved_unboxing');
+  assert.equal(formatPrev.editingStyleId, 'dynamic_product_promo');
+  assert.equal(formatPrev.voiceId, 'latam_explicadora_pro');
+  assert.equal(formatPrev.styleModule, 'producto_pro');
+  assert.equal(modalDispatches[0].payload.adFormatId, 'warehouse_gloved_unboxing');
+  assert.equal(modalDispatches[0].payload.editingStyleId, 'dynamic_product_promo');
+  assert.equal(modalDispatches[0].payload.voiceId, 'latam_explicadora_pro');
 
-  // 3. resolve_reference_url (direct MP4)
-  const refRes = await callMcpTool(
-    'resolve_reference_url',
-    { url: 'https://cdn.vitaplus.mx/winner-ad.mp4' },
+  // Invalid adFormatId returns JSON-RPC INVALID_PARAMS (-32602)
+  const badFormatRes = await callMcpTool(
+    'create_ad_preview',
+    { brief: 'Test', adFormatId: 'nonexistent_format' },
     { token: activeToken, db, env, fetchImpl: mockFetch },
   );
-  assert.equal(refRes.status, 200);
-  const ref = JSON.parse(refRes.body.result.content[0].text);
-  assert.equal(ref.ok, true);
-  assert.equal(ref.platform, 'direct_video');
-  assert.equal(ref.sizeBytes, 4200000);
+  assert.equal(badFormatRes.body.error.code, JSONRPC_ERRORS.INVALID_PARAMS);
 
-  // 4. create_ad_preview (with AI-authored presetScenes + hookBanner + editingStyleId)
+  // 3. create_ad_preview (with AI-authored presetScenes + hookBanner + explicit overrides over adFormatId)
   const prevRes = await callMcpTool(
     'create_ad_preview',
     {
       brief: 'Anuncio UGC de Magnesio Pro Nocturno para dormir sin despertar cansado.',
+      adFormatId: 'golden_hour_editorial_hero',
       voiceId: 'latam_ugc_chica_mx',
       editingStyleId: 'hormozi_bold',
       styleModule: 'ugc_realista',
@@ -864,14 +855,16 @@ test('Protected tools succeed end-to-end with valid cr_live_ token: balance, ins
   const prev = JSON.parse(prevRes.body.result.content[0].text);
   assert.equal(prev.ok, true);
   assert.equal(prev.status, 'preparing_preview');
-  assert.equal(prev.callId, 'fc-prepare_preview-001');
+  assert.equal(prev.callId, 'fc-prepare_preview-002');
   assert.equal(prev.dispatched, true);
   assert.equal(prev.usedPresetScenes, true);
-  assert.equal(modalDispatches.length, 1);
-  assert.equal(modalDispatches[0].payload.action, 'prepare_preview');
-  assert.equal(modalDispatches[0].payload.editingStyleId, 'hormozi_bold');
-  assert.equal(modalDispatches[0].payload.presetScenes.length, 2);
-  assert.equal(modalDispatches[0].headers['Modal-Key'], 'wk-test');
+  assert.equal(prev.editingStyleId, 'hormozi_bold');
+  assert.equal(prev.adFormatId, 'golden_hour_editorial_hero');
+  assert.equal(modalDispatches.length, 2);
+  assert.equal(modalDispatches[1].payload.action, 'prepare_preview');
+  assert.equal(modalDispatches[1].payload.editingStyleId, 'hormozi_bold');
+  assert.equal(modalDispatches[1].payload.presetScenes.length, 2);
+  assert.equal(modalDispatches[1].headers['Modal-Key'], 'wk-test');
 
   // Simulate Modal worker completing prepare_preview (`awaiting_approval` status)
   const projRow = db.tables.studio_projects.find((p) => p.id === prev.projectId);
@@ -886,7 +879,7 @@ test('Protected tools succeed end-to-end with valid cr_live_ token: balance, ins
     ],
   };
 
-  // 5. render_ad_video
+  // 4. render_ad_video
   const renderRes = await callMcpTool(
     'render_ad_video',
     { projectId: prev.projectId },
@@ -897,15 +890,15 @@ test('Protected tools succeed end-to-end with valid cr_live_ token: balance, ins
   assert.equal(rendered.ok, true);
   assert.equal(rendered.projectId, prev.projectId);
   assert.equal(rendered.status, 'queued');
-  assert.equal(rendered.callId, 'fc-render_final-001');
+  assert.equal(rendered.callId, 'fc-render_final-003');
   assert.equal(rendered.reservedSeconds, 12);
   assert.equal(db.rpcCalls.length, 1);
   assert.equal(db.rpcCalls[0].name, 'studio_production_start');
-  assert.equal(modalDispatches.length, 2);
-  assert.equal(modalDispatches[1].payload.action, 'render_final');
-  assert.equal(modalDispatches[1].payload.productionId, rendered.productionId);
+  assert.equal(modalDispatches.length, 3);
+  assert.equal(modalDispatches[2].payload.action, 'render_final');
+  assert.equal(modalDispatches[2].payload.productionId, rendered.productionId);
 
-  // 6. get_production_status when production succeeds -> 1-hour (3600s) signed downloadUrl
+  // 5. get_production_status when production succeeds -> 1-hour (3600s) signed downloadUrl
   const renderId = '55555555-5555-4555-8555-555555555555';
   const prodRow = db.tables.studio_productions.find((p) => p.id === rendered.productionId);
   prodRow.status = 'succeeded';
@@ -943,4 +936,345 @@ test('Protected tools succeed end-to-end with valid cr_live_ token: balance, ins
         c.options?.download === true,
     ),
   );
+});
+
+// ---------------------------------------------------------------------------
+// 5. POST /api/upload — Authenticated Binary & Multipart Upload Tests
+// ---------------------------------------------------------------------------
+
+function makeSampleBytes(kind) {
+  switch (kind) {
+    case 'jpeg':
+      return new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    case 'png':
+      return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    case 'webp': {
+      const b = new Uint8Array(16);
+      b.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+      b.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+      return b;
+    }
+    case 'mp4': {
+      const b = new Uint8Array(16);
+      b.set([0x00, 0x00, 0x00, 0x10], 0);
+      b.set([0x66, 0x74, 0x79, 0x70], 4); // ftyp
+      b.set([0x69, 0x73, 0x6f, 0x6d], 8); // isom
+      return b;
+    }
+    case 'wav': {
+      const b = new Uint8Array(16);
+      b.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+      b.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
+      return b;
+    }
+    case 'mp3':
+      return new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00]); // ID3
+    default:
+      return new Uint8Array([0x00, 0x01, 0x02, 0x03]);
+  }
+}
+
+test('POST /api/upload: valid JPEG, MP4 (raw + multipart), WAV, MP3 uploads with cr_live_ token and Supabase JWT', async () => {
+  const userId = '66666666-6666-4666-8666-666666666666';
+  const activeToken = generateApiToken();
+  const jwt = 'supabase-jwt-upload';
+  const db = createMockSupabase({
+    jwtUsers: { [jwt]: { id: userId, email: 'creator@brand.mx' } },
+    initialTables: {
+      api_tokens: [
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          user_id: userId,
+          name: 'Upload CLI Token',
+          token_prefix: extractTokenPrefix(activeToken),
+          token_hash: await hashApiToken(activeToken),
+          scopes: ['mcp', 'cli', 'ads'],
+          revoked_at: null,
+          created_at: '2026-12-07T00:00:00.000Z',
+        },
+      ],
+    },
+  });
+
+  // OPTIONS CORS preflight
+  const optRes = await handleUploadRequest(
+    { request: new Request('https://creativerushai.com/api/upload', { method: 'OPTIONS' }), env: {} },
+    { db },
+  );
+  assert.equal(optRes.status, 204);
+  assert.equal(optRes.headers.get('access-control-allow-origin'), '*');
+  assert.match(optRes.headers.get('access-control-allow-methods') || '', /POST/);
+
+  // Non-POST rejected with 405
+  const getRes = await handleUploadRequest(
+    { request: new Request('https://creativerushai.com/api/upload', { method: 'GET' }), env: {} },
+    { db },
+  );
+  assert.equal(getRes.status, 405);
+
+  // 1. Valid raw JPEG upload with cr_live_ token
+  const jpegBytes = makeSampleBytes('jpeg');
+  const jpegRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'image/jpeg',
+        },
+        body: jpegBytes,
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(jpegRes.status, 201);
+  const jpegBody = await jpegRes.json();
+  assert.equal(jpegBody.ok, true);
+  assert.equal(jpegBody.kind, 'image');
+  assert.equal(jpegBody.bucket, 'generation-references');
+  assert.equal(jpegBody.mimeType, 'image/jpeg');
+  assert.equal(jpegBody.sizeBytes, jpegBytes.length);
+  assert.equal(jpegBody.storagePath, `${userId}/uploads/${jpegBody.uploadId}.jpg`);
+
+  // 2. Valid raw MP4 upload with cr_live_ token
+  const mp4Bytes = makeSampleBytes('mp4');
+  const mp4Res = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'video/mp4',
+        },
+        body: mp4Bytes,
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(mp4Res.status, 201);
+  const mp4Body = await mp4Res.json();
+  assert.equal(mp4Body.ok, true);
+  assert.equal(mp4Body.kind, 'video');
+  assert.equal(mp4Body.bucket, 'generation-references');
+  assert.equal(mp4Body.mimeType, 'video/mp4');
+  assert.equal(mp4Body.sizeBytes, mp4Bytes.length);
+  assert.equal(mp4Body.storagePath, `${userId}/uploads/${mp4Body.uploadId}.mp4`);
+
+  // 3. Valid WAV upload with cr_live_ token -> studio-media at ${userId}/voices/${uploadId}.wav
+  const wavBytes = makeSampleBytes('wav');
+  const wavRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'audio/wav',
+        },
+        body: wavBytes,
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(wavRes.status, 201);
+  const wavBody = await wavRes.json();
+  assert.equal(wavBody.ok, true);
+  assert.equal(wavBody.kind, 'audio');
+  assert.equal(wavBody.bucket, 'studio-media');
+  assert.equal(wavBody.mimeType, 'audio/wav');
+  assert.equal(wavBody.sizeBytes, wavBytes.length);
+  assert.equal(wavBody.storagePath, `${userId}/voices/${wavBody.uploadId}.wav`);
+
+  // 4. Valid multipart/form-data upload with Supabase JWT
+  const form = new FormData();
+  form.set('file', new File([makeSampleBytes('mp3')], 'voice-sample.mp3', { type: 'audio/mpeg' }));
+  const mpRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${jwt}` },
+        body: form,
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(mpRes.status, 201);
+  const mpBody = await mpRes.json();
+  assert.equal(mpBody.ok, true);
+  assert.equal(mpBody.kind, 'audio');
+  assert.equal(mpBody.bucket, 'studio-media');
+  assert.equal(mpBody.mimeType, 'audio/mpeg');
+  assert.equal(mpBody.storagePath, `${userId}/voices/${mpBody.uploadId}.mp3`);
+
+  assert.equal(db.uploadCalls.length, 4);
+});
+
+test('POST /api/upload: rejects unauthenticated (401), magic-byte spoofs (400), and size cap violations (413)', async () => {
+  const userId = '77777777-7777-4777-8777-777777777777';
+  const activeToken = generateApiToken();
+  const db = createMockSupabase({
+    initialTables: {
+      api_tokens: [
+        {
+          id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+          user_id: userId,
+          name: 'Upload Security Token',
+          token_prefix: extractTokenPrefix(activeToken),
+          token_hash: await hashApiToken(activeToken),
+          scopes: ['mcp', 'cli', 'ads'],
+          revoked_at: null,
+          created_at: '2026-12-07T00:00:00.000Z',
+        },
+      ],
+    },
+  });
+
+  // 1. Unauthenticated -> 401
+  const unauthRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: { 'content-type': 'image/jpeg' },
+        body: makeSampleBytes('jpeg'),
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(unauthRes.status, 401);
+  assert.equal((await unauthRes.json()).code, 'UNAUTHORIZED');
+
+  // 2. Spoofed JPEG (plain HTML/text bytes claiming image/jpeg) -> 400 UNSUPPORTED_MEDIA_TYPE
+  const spoofJpegRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'image/jpeg',
+        },
+        body: new TextEncoder().encode('<html>not a real jpeg</html>'),
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(spoofJpegRes.status, 400);
+  assert.equal((await spoofJpegRes.json()).code, 'UNSUPPORTED_MEDIA_TYPE');
+
+  // 3. Spoofed MIME mismatch (PNG bytes claiming image/jpeg) -> 400 UNSUPPORTED_MEDIA_TYPE
+  const mismatchRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'image/jpeg',
+        },
+        body: makeSampleBytes('png'),
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(mismatchRes.status, 400);
+  assert.equal((await mismatchRes.json()).code, 'UNSUPPORTED_MEDIA_TYPE');
+
+  // 4. Spoofed MP4 (missing ftyp box) -> 400 UNSUPPORTED_MEDIA_TYPE
+  const spoofMp4Res = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'video/mp4',
+        },
+        body: new Uint8Array([0x00, 0x00, 0x00, 0x10, 0x66, 0x61, 0x6b, 0x65, 0x00, 0x00, 0x00, 0x00]),
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(spoofMp4Res.status, 400);
+  assert.equal((await spoofMp4Res.json()).code, 'UNSUPPORTED_MEDIA_TYPE');
+
+  // 5. Spoofed multipart payload -> 400 UNSUPPORTED_MEDIA_TYPE
+  const badForm = new FormData();
+  badForm.set('file', new File(['definitely not wav'], 'fake.wav', { type: 'audio/wav' }));
+  const spoofMultipartRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${activeToken}` },
+        body: badForm,
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(spoofMultipartRes.status, 400);
+  assert.equal((await spoofMultipartRes.json()).code, 'UNSUPPORTED_MEDIA_TYPE');
+
+  // 6. Size cap rejection: image > 10 MB (actual oversized payload) -> 413 PAYLOAD_TOO_LARGE
+  const oversizedImage = new Uint8Array(UPLOAD_SIZE_LIMITS.image + 16);
+  oversizedImage.set([0xff, 0xd8, 0xff, 0xe0], 0);
+  const bigImgRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'image/jpeg',
+        },
+        body: oversizedImage,
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(bigImgRes.status, 413);
+  assert.equal((await bigImgRes.json()).code, 'PAYLOAD_TOO_LARGE');
+
+  // 7. Size cap rejection via Content-Length: audio > 15 MB & video > 60 MB -> 413 PAYLOAD_TOO_LARGE
+  const bigAudioRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'audio/wav',
+          'content-length': String(UPLOAD_SIZE_LIMITS.audio + 1),
+        },
+        body: makeSampleBytes('wav'),
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(bigAudioRes.status, 413);
+  assert.equal((await bigAudioRes.json()).code, 'PAYLOAD_TOO_LARGE');
+
+  const bigVideoRes = await handleUploadRequest(
+    {
+      request: new Request('https://creativerushai.com/api/upload', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${activeToken}`,
+          'content-type': 'video/mp4',
+          'content-length': String(UPLOAD_SIZE_LIMITS.video + 1),
+        },
+        body: makeSampleBytes('mp4'),
+      }),
+      env: {},
+    },
+    { db },
+  );
+  assert.equal(bigVideoRes.status, 413);
+  assert.equal((await bigVideoRes.json()).code, 'PAYLOAD_TOO_LARGE');
+
+  // Ensure nothing was uploaded to storage for any rejected request
+  assert.equal(db.uploadCalls.length, 0);
 });

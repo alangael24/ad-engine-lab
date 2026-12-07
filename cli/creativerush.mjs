@@ -58,6 +58,19 @@ export class CliError extends Error {
 /* Configuration & Token Storage (strict 0600 permissions)                    */
 /* -------------------------------------------------------------------------- */
 
+export const UPLOAD_MIME_BY_EXT = Object.freeze({
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+});
+
 export function normalizeBaseUrl(rawUrl) {
   const value = String(rawUrl || DEFAULT_API_URL).trim();
   if (!value) return DEFAULT_API_URL;
@@ -79,12 +92,43 @@ export function normalizeBaseUrl(rawUrl) {
   let normalized = parsed.href.replace(/\/+$/, '');
   if (normalized.endsWith('/api/mcp')) {
     normalized = normalized.slice(0, -'/api/mcp'.length);
+  } else if (normalized.endsWith('/api/upload')) {
+    normalized = normalized.slice(0, -'/api/upload'.length);
   }
   return normalized;
 }
 
 export function getMcpEndpoint(baseUrl) {
   return `${normalizeBaseUrl(baseUrl)}/api/mcp`;
+}
+
+export function getUploadEndpoint(baseUrl) {
+  return `${normalizeBaseUrl(baseUrl)}/api/upload`;
+}
+
+export function detectMimeType(filePath) {
+  const ext = path.extname(String(filePath || '')).toLowerCase();
+  const mime = UPLOAD_MIME_BY_EXT[ext];
+  if (!mime) {
+    const supported = Object.keys(UPLOAD_MIME_BY_EXT)
+      .map((e) => e.slice(1))
+      .join(', ');
+    throw new CliError(
+      `Unsupported file extension "${ext || '(none)'}" for "${filePath}". Supported: ${supported}.`,
+      { code: 'UNSUPPORTED_FILE_TYPE', exitCode: 2 },
+    );
+  }
+  return mime;
+}
+
+function isExistingLocalFile(rawPath, cwd) {
+  if (!rawPath) return false;
+  const candidate = path.resolve(cwd, String(rawPath));
+  try {
+    return fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
 }
 
 export function getConfigDir(env = process.env) {
@@ -357,6 +401,129 @@ export async function callMcpTool({
   return extractMcpToolPayload(rpcPayload.result);
 }
 
+export async function uploadLocalFile({
+  baseUrl,
+  token,
+  filePath,
+  cwd = process.cwd(),
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (typeof fetchImpl !== 'function') {
+    throw new CliError('Fetch API is not available. Requires Node.js 20+.', {
+      code: 'RUNTIME_ERROR',
+    });
+  }
+
+  const resolvedPath = path.resolve(cwd, String(filePath || ''));
+  let stat;
+  try {
+    stat = fs.statSync(resolvedPath);
+  } catch (err) {
+    throw new CliError(`Local file not found: ${resolvedPath}`, {
+      code: 'FILE_NOT_FOUND',
+      exitCode: 2,
+      details: { path: resolvedPath, reason: err.code || err.message },
+    });
+  }
+  if (!stat.isFile()) {
+    throw new CliError(`Path is not a file: ${resolvedPath}`, {
+      code: 'FILE_NOT_FOUND',
+      exitCode: 2,
+    });
+  }
+
+  const mimeType = detectMimeType(resolvedPath);
+  let buffer;
+  try {
+    buffer = fs.readFileSync(resolvedPath);
+  } catch (err) {
+    throw new CliError(`Could not read file ${resolvedPath}: ${err.message}`, {
+      code: 'FILE_READ_ERROR',
+      exitCode: 2,
+    });
+  }
+  if (buffer.length === 0) {
+    throw new CliError(`File is empty (0 bytes): ${resolvedPath}`, {
+      code: 'EMPTY_FILE',
+      exitCode: 2,
+    });
+  }
+
+  const fileName = path.basename(resolvedPath);
+  const safeHeaderFileName = /^[\x20-\x7e]+$/.test(fileName)
+    ? fileName
+    : encodeURIComponent(fileName);
+  const endpoint = getUploadEndpoint(baseUrl);
+
+  let response;
+  try {
+    response = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': mimeType,
+        'X-File-Name': safeHeaderFileName,
+        'User-Agent': `${CLI_NAME}-cli/${CLI_VERSION}`,
+      },
+      body: buffer,
+    });
+  } catch (err) {
+    throw new CliError(`Network error reaching ${endpoint}: ${err.message}`, {
+      code: 'NETWORK_ERROR',
+    });
+  }
+
+  const rawBody = await response.text();
+  let payload = null;
+  if (rawBody.trim()) {
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      payload = null;
+    }
+  }
+
+  if (!response.ok) {
+    const serverMessage =
+      payload?.error?.message ||
+      payload?.error ||
+      payload?.message ||
+      rawBody.trim().slice(0, 240) ||
+      `HTTP ${response.status}`;
+
+    if (response.status === 401 || response.status === 403) {
+      throw new CliError(
+        `Authentication failed (${response.status}): ${serverMessage}. Run "creativerush login --token cr_live_..." to configure a valid token.`,
+        { code: 'UNAUTHORIZED', details: payload },
+      );
+    }
+    throw new CliError(`Upload failed (HTTP ${response.status}): ${serverMessage}`, {
+      code: `HTTP_${response.status}`,
+      details: payload,
+    });
+  }
+
+  if (!payload || typeof payload !== 'object') {
+    throw new CliError(`Invalid JSON response from ${endpoint}.`, {
+      code: 'INVALID_RESPONSE',
+    });
+  }
+
+  if (payload.ok === false) {
+    throw new CliError(String(payload.error || payload.message || 'Upload failed.'), {
+      code: String(payload.code || 'UPLOAD_FAILED'),
+      details: payload,
+    });
+  }
+
+  return {
+    data: payload,
+    fileName,
+    mimeType,
+    sizeBytes: firstDefined(payload.sizeBytes, payload.bytes, buffer.length),
+  };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Argument Parsing                                                           */
 /* -------------------------------------------------------------------------- */
@@ -368,7 +535,7 @@ const BOOLEAN_FLAGS = new Set([
   'version',
   'v',
   'no-verify',
-  'cold',
+  'product-only',
   'wait',
   'reveal',
 ]);
@@ -636,23 +803,22 @@ Authentication & Account:
   balance | whoami
       Show available/reserved video seconds and voice clone quota
 
-Catalog & Research (works with or without login):
+Catalog (works without login):
+  formats [--category <cat>] [--product-only]
+      List all 13 proven Meta Ad Library creative formats
   voices [--tag <tag>] [--gender <gender>]
       List verified LATAM voices
   styles
       List all 8 Meta Safe Zone editing styles
-  inspect <website-url>
-      Extract brand, price, benefits, trust signals & promptContext
-  ref <reference-url>
-      Classify Meta Ad Library, TikTok, Instagram, YouTube, or direct MP4 URLs
-  route --category <cat> [--batch 15] [--cold] [--label-density <level>]
-      Estimate image/ad routing provider and MXN cost
 
-Production Pipeline:
-  preview --brief "<text>" [--voice latam_ugc_chica_mx] [--style hormozi_bold]
+Media & Production Pipeline:
+  upload <local-file>
+      Upload local image/video/audio asset (jpg, png, webp, mp4, mov, webm, wav, mp3, m4a)
+  preview --brief "<text>" [--product <file-or-path>] [--format <format-id>]
+          [--voice latam_ugc_chica_mx] [--style hormozi_bold]
           [--seconds 45] [--aspect 9:16] [--scenes-file scenes.json]
           [--hook "..."] [--wait]
-      Create storyboard + voiceover preview (optional --wait until awaiting_approval)
+      Create storyboard + voiceover preview (auto-uploads local --product file)
   render <project-id> [--wait] [--out <file.mp4>]
       Start MP4 video render (optional --wait and download to --out)
   status <project-id> [--production-id <id>]
@@ -978,197 +1144,101 @@ async function handleStyles({ auth, fetchImpl, emit }) {
   emit(data, `${table}\n`);
 }
 
-async function handleInspect({ args, flags, auth, fetchImpl, emit }) {
-  const websiteUrl = String(args[0] || flags.website || '').trim();
-  if (!websiteUrl) {
-    throw new CliError('Missing website URL. Usage: creativerush inspect <website-url>', {
-      code: 'MISSING_ARGUMENT',
-      exitCode: 2,
-    });
-  }
+async function handleFormats({ flags, auth, fetchImpl, emit }) {
+  const toolArgs = {};
+  if (flags.category) toolArgs.category = String(flags.category);
+  if (flags['product-only']) toolArgs.hasProduct = true;
 
   const data = await callMcpTool({
     baseUrl: auth.baseUrl,
     token: auth.token,
-    toolName: 'inspect_website',
-    args: { url: websiteUrl },
-    fetchImpl,
-  });
-
-  const ctx = data?.websiteContext && typeof data.websiteContext === 'object' ? data.websiteContext : {};
-  const firstProduct = Array.isArray(data?.products) && data.products[0] ? data.products[0] : {};
-  const lines = ['Website Inspection'];
-  const brand = firstDefined(data?.brand, ctx.brand, data?.storeName, data?.title, data?.name);
-  const product = firstDefined(data?.productTitle, firstProduct.name, firstProduct.title, data?.title);
-  const rawPrice = firstDefined(ctx.price, data?.price, data?.priceText, firstProduct.price, data?.offer?.price);
-  const currency = firstDefined(
-    typeof rawPrice === 'object' && rawPrice ? rawPrice.currency : undefined,
-    data?.currency,
-    firstProduct.currency,
-    data?.offer?.currency,
-  );
-  const priceDisplay =
-    rawPrice && typeof rawPrice === 'object'
-      ? firstDefined(rawPrice.formatted, rawPrice.amount != null ? `$${rawPrice.amount}` : undefined)
-      : rawPrice;
-  if (brand) lines.push(`  Brand:    ${brand}`);
-  if (product && product !== brand) lines.push(`  Product:  ${product}`);
-  if (priceDisplay != null) {
-    const suffix = currency && !String(priceDisplay).includes(String(currency)) ? ` ${currency}` : '';
-    lines.push(`  Price:    ${priceDisplay}${suffix}`);
-  }
-  const benefits = Array.isArray(data?.benefits)
-    ? data.benefits
-    : Array.isArray(ctx.benefits)
-      ? ctx.benefits
-      : Array.isArray(firstProduct.benefits)
-        ? firstProduct.benefits
-        : [];
-  if (benefits.length) {
-    lines.push('  Benefits:');
-    for (const item of benefits) lines.push(`    - ${item}`);
-  }
-  const trustSignals = Array.isArray(data?.trustSignals)
-    ? data.trustSignals
-    : Array.isArray(ctx.trustSignals)
-      ? ctx.trustSignals
-      : Array.isArray(data?.trust_signals)
-        ? data.trust_signals
-        : [];
-  if (trustSignals.length) {
-    lines.push('  Trust Signals:');
-    for (const item of trustSignals) lines.push(`    - ${item}`);
-  }
-  const promptContext = firstDefined(data?.promptContext, ctx.promptContext);
-  if (promptContext) {
-    lines.push('  Prompt Context:');
-    lines.push(`    ${String(promptContext).trim()}`);
-  }
-
-  emit(data, `${lines.join('\n')}\n`);
-}
-
-async function handleRef({ args, auth, fetchImpl, emit }) {
-  const referenceUrl = String(args[0] || '').trim();
-  if (!referenceUrl) {
-    throw new CliError('Missing reference URL. Usage: creativerush ref <reference-url>', {
-      code: 'MISSING_ARGUMENT',
-      exitCode: 2,
-    });
-  }
-
-  const data = await callMcpTool({
-    baseUrl: auth.baseUrl,
-    token: auth.token,
-    toolName: 'resolve_reference_url',
-    args: { url: referenceUrl },
-    fetchImpl,
-  });
-
-  const lines = ['Reference URL Classification'];
-  lines.push(`  Platform:     ${firstDefined(data?.platform, 'unknown')}`);
-  if (data?.adId) lines.push(`  Ad ID:        ${data.adId}`);
-  if (data?.videoId) lines.push(`  Video ID:     ${data.videoId}`);
-  if (data?.normalizedUrl) lines.push(`  Normalized:   ${data.normalizedUrl}`);
-  if (data?.supported !== undefined) lines.push(`  Supported:    ${data.supported ? 'yes' : 'no'}`);
-  if (data?.strategy || data?.fetchStrategy) {
-    lines.push(`  Strategy:     ${data.strategy || data.fetchStrategy}`);
-  }
-  if (data?.fallbackAction) lines.push(`  Fallback:     ${data.fallbackAction}`);
-  if (data?.message) lines.push(`  Message:      ${data.message}`);
-
-  emit(data, `${lines.join('\n')}\n`);
-}
-
-async function handleRoute({ args, flags, auth, fetchImpl, emit }) {
-  const category = String(flags.category || args[0] || '').trim();
-  if (!category) {
-    throw new CliError(
-      'Missing --category. Usage: creativerush route --category <cat> [--batch 15] [--cold]',
-      { code: 'MISSING_ARGUMENT', exitCode: 2 },
-    );
-  }
-
-  const batchSize = flags.batch != null ? parsePositiveInt(flags.batch, 'batch') : 1;
-  const containerWarm = !Boolean(flags.cold);
-  const toolArgs = {
-    category,
-    batchSize,
-    containerWarm,
-  };
-  if (flags['label-density']) toolArgs.labelDensity = String(flags['label-density']);
-  if (flags.prompt) toolArgs.prompt = String(flags.prompt);
-
-  const data = await callMcpTool({
-    baseUrl: auth.baseUrl,
-    token: auth.token,
-    toolName: 'estimate_ad_route',
+    toolName: 'list_ad_formats',
     args: toolArgs,
     fetchImpl,
   });
 
-  const routeObj = data?.route && typeof data.route === 'object' ? data.route : data;
-  const costObj = data?.cost && typeof data.cost === 'object' ? data.cost : data;
-  const provider = firstDefined(
-    routeObj?.primaryProvider,
-    routeObj?.provider,
-    costObj?.provider,
-    data?.provider,
-    '—',
+  const formats = Array.isArray(data)
+    ? data
+    : data?.formats || data?.adFormats || data?.items || [];
+  if (!formats.length) {
+    emit(data, 'No ad formats matched the given filters.\n');
+    return;
+  }
+
+  const table = formatTable(
+    [
+      { label: 'ID', get: (f) => f.id || f.formatId || f.adFormatId || '', maxWidth: 32 },
+      { label: 'NAME', get: (f) => f.name || f.title || f.label || '', maxWidth: 30 },
+      { label: 'CATEGORY', get: (f) => f.category || f.niche || '—', maxWidth: 18 },
+      {
+        label: 'STYLE',
+        get: (f) =>
+          f.recommendedEditingStyle ||
+          f.editingStyleId ||
+          f.defaultStyle ||
+          f.recommendedStyle ||
+          f.style ||
+          f.styleId ||
+          '—',
+        maxWidth: 24,
+      },
+      {
+        label: 'VOICE',
+        get: (f) => f.recommendedVoice || f.voiceId || f.defaultVoice || f.voice || '—',
+        maxWidth: 24,
+      },
+      {
+        label: 'ENGINE',
+        get: (f) =>
+          f.recommendedImageEngine ||
+          f.engine ||
+          f.videoEngine ||
+          f.renderEngine ||
+          f.recommendedEngine ||
+          f.model ||
+          '—',
+        maxWidth: 20,
+      },
+    ],
+    formats,
   );
-  const model = firstDefined(
-    costObj?.model,
-    routeObj?.model,
-    routeObj?.resolution,
-    data?.model,
-    '—',
-  );
-  const rawChain = Array.isArray(routeObj?.chain)
-    ? routeObj.chain.map((step) => (typeof step === 'string' ? step : step?.provider)).filter(Boolean)
-    : Array.isArray(data?.fallbackChain)
-      ? data.fallbackChain
-      : Array.isArray(data?.fallbacks)
-        ? data.fallbacks
-        : null;
-  const fallback = rawChain && rawChain.length ? rawChain.join(' -> ') : null;
-  const totalCostMxn = firstDefined(
-    costObj?.batchTotalMxn,
-    costObj?.totalBatchMxn,
-    costObj?.totalMxn,
-    data?.estimatedCostMxn,
-    data?.totalEstimatedCostMxn,
-    data?.totalCostMxn,
-    data?.costMxn,
-  );
-  const unitCostMxn = firstDefined(
-    costObj?.totalPerImageMxn,
-    costObj?.unitCostMxn,
-    costObj?.unitMxn,
-    data?.unitCostMxn,
-  );
-  const latencyS = firstDefined(
-    costObj?.estimatedLatencyS,
-    data?.estimatedLatencySeconds,
-    data?.latencySeconds,
-  );
-  const reason = firstDefined(routeObj?.reason, data?.reason);
+  emit(data, `${table}\n`);
+}
+
+async function handleUpload({ args, flags, auth, fetchImpl, cwd, emit }) {
+  requireAuth(auth);
+  const filePath = String(args[0] || flags.file || '').trim();
+  if (!filePath) {
+    throw new CliError('Missing <local-file>. Usage: creativerush upload <local-file>', {
+      code: 'MISSING_ARGUMENT',
+      exitCode: 2,
+    });
+  }
+
+  const uploaded = await uploadLocalFile({
+    baseUrl: auth.baseUrl,
+    token: auth.token,
+    filePath,
+    cwd,
+    fetchImpl,
+  });
+  const data = uploaded.data;
+  const uploadId = firstDefined(data?.uploadId, data?.id, '—');
+  const kind = firstDefined(data?.kind, uploaded.mimeType.split('/')[0], '—');
+  const bucket = firstDefined(data?.bucket, '—');
+  const storagePath = firstDefined(data?.storagePath, data?.path, '—');
+  const sizeBytes = firstDefined(data?.sizeBytes, data?.bytes, uploaded.sizeBytes);
+  const signedUrl = firstDefined(data?.signedUrl, data?.url);
 
   const lines = [
-    'CreativeRush Ad Routing Estimate',
-    `  Category:      ${category}`,
-    `  Batch Size:    ${batchSize}`,
-    `  Warm Pool:     ${containerWarm ? 'warm' : 'cold'}`,
-    `  Provider:      ${provider}`,
-    `  Model/Res:     ${model}`,
+    'CreativeRush Media Upload',
+    `  Upload ID:     ${uploadId}`,
+    `  Kind:          ${kind}`,
+    `  Bucket:        ${bucket}`,
+    `  Storage Path:  ${storagePath}`,
+    `  Size:          ${sizeBytes} bytes`,
   ];
-  if (fallback) lines.push(`  Fallback:      ${fallback}`);
-  if (totalCostMxn != null) {
-    lines.push(
-      `  Cost (MXN):    $${Number(totalCostMxn).toFixed(2)} MXN${unitCostMxn != null ? ` ($${Number(unitCostMxn).toFixed(2)}/shot)` : ''}`,
-    );
-  }
-  if (latencyS != null) lines.push(`  Est. Latency:  ${latencyS}s`);
-  if (reason) lines.push(`  Reason:        ${reason}`);
+  if (signedUrl) lines.push(`  Signed URL:    ${signedUrl}`);
 
   emit(data, `${lines.join('\n')}\n`);
 }
@@ -1208,13 +1278,14 @@ async function handlePreview({ flags, auth, fetchImpl, sleep, cwd, stderr, emit 
 
   if (!brief && !scenes) {
     throw new CliError(
-      'Missing --brief "<text>". Usage: creativerush preview --brief "..." [--voice ...] [--style ...] [--seconds 45] [--wait]',
+      'Missing --brief "<text>". Usage: creativerush preview --brief "..." [--product <file-or-path>] [--format <id>] [--voice ...] [--style ...] [--seconds 45] [--wait]',
       { code: 'MISSING_ARGUMENT', exitCode: 2 },
     );
   }
 
   const toolArgs = {};
   if (brief) toolArgs.brief = brief;
+  if (flags.format) toolArgs.adFormatId = String(flags.format);
   if (flags.voice) toolArgs.voiceId = String(flags.voice);
   if (flags.style) toolArgs.editingStyleId = String(flags.style);
   if (flags['style-module']) toolArgs.styleModule = String(flags['style-module']);
@@ -1222,6 +1293,39 @@ async function handlePreview({ flags, auth, fetchImpl, sleep, cwd, stderr, emit 
   if (flags.aspect) toolArgs.aspectRatio = String(flags.aspect);
   if (flags.hook) toolArgs.hookBanner = String(flags.hook);
   if (scenes) toolArgs.presetScenes = scenes;
+
+  let uploadedProduct = null;
+  if (flags.product) {
+    const productInput = String(flags.product).trim();
+    if (productInput) {
+      if (isExistingLocalFile(productInput, cwd)) {
+        const resolvedProduct = path.resolve(cwd, productInput);
+        const mimeType = detectMimeType(resolvedProduct);
+        stderr.write(
+          `[preview] uploading local product asset ${path.basename(resolvedProduct)} (${mimeType})...\n`,
+        );
+        const uploaded = await uploadLocalFile({
+          baseUrl: auth.baseUrl,
+          token: auth.token,
+          filePath: productInput,
+          cwd,
+          fetchImpl,
+        });
+        const uploadedStoragePath = firstDefined(uploaded.data?.storagePath, uploaded.data?.path);
+        if (!uploadedStoragePath) {
+          throw new CliError('Upload succeeded but response did not include a storagePath.', {
+            code: 'UPLOAD_MISSING_PATH',
+            details: uploaded.data,
+          });
+        }
+        stderr.write(`[preview] uploaded product asset -> ${uploadedStoragePath}\n`);
+        toolArgs.productAssetPath = uploadedStoragePath;
+        uploadedProduct = uploaded.data;
+      } else {
+        toolArgs.productAssetPath = productInput;
+      }
+    }
+  }
 
   let result = await callMcpTool({
     baseUrl: auth.baseUrl,
@@ -1276,6 +1380,10 @@ async function handlePreview({ flags, auth, fetchImpl, sleep, cwd, stderr, emit 
     }
   }
 
+  if (uploadedProduct && !result.uploadedProduct) {
+    result = { ...result, uploadedProduct };
+  }
+
   const status = extractStatus(result);
   const sceneCount = Array.isArray(result?.scenes)
     ? result.scenes.length
@@ -1289,6 +1397,8 @@ async function handlePreview({ flags, auth, fetchImpl, sleep, cwd, stderr, emit 
     `  Project ID:  ${projectId || '—'}`,
     `  Status:      ${status}`,
   ];
+  if (toolArgs.adFormatId) lines.push(`  Format:      ${toolArgs.adFormatId}`);
+  if (toolArgs.productAssetPath) lines.push(`  Product:     ${toolArgs.productAssetPath}`);
   if (sceneCount != null) lines.push(`  Scenes:      ${sceneCount}`);
   if (audioUrl) lines.push(`  Audio URL:   ${audioUrl}`);
   if (projectId) {
@@ -1515,11 +1625,10 @@ export async function runCli(
             'logout',
             'balance',
             'whoami',
+            'formats',
             'voices',
             'styles',
-            'inspect',
-            'ref',
-            'route',
+            'upload',
             'preview',
             'render',
             'status',
@@ -1547,20 +1656,17 @@ export async function runCli(
       case 'whoami':
         await handleBalance({ auth, fetchImpl, emit });
         return 0;
+      case 'formats':
+        await handleFormats({ flags, auth, fetchImpl, emit });
+        return 0;
       case 'voices':
         await handleVoices({ flags, auth, fetchImpl, emit });
         return 0;
       case 'styles':
         await handleStyles({ auth, fetchImpl, emit });
         return 0;
-      case 'inspect':
-        await handleInspect({ args, flags, auth, fetchImpl, emit });
-        return 0;
-      case 'ref':
-        await handleRef({ args, auth, fetchImpl, emit });
-        return 0;
-      case 'route':
-        await handleRoute({ args, flags, auth, fetchImpl, emit });
+      case 'upload':
+        await handleUpload({ args, flags, auth, fetchImpl, cwd, emit });
         return 0;
       case 'preview':
         await handlePreview({ flags, auth, fetchImpl, sleep, cwd, stderr, emit });

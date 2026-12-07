@@ -6,22 +6,23 @@
  *
  * Public discovery & catalog tools (no auth required):
  *  - `initialize`, `ping`, `notifications/initialized`, `tools/list`
- *  - `list_voices`, `list_editing_styles`, `estimate_ad_route`
+ *  - `list_voices`, `list_editing_styles`, `list_ad_formats`
  *
  * Authenticated ad-production tools (`Authorization: Bearer cr_live_...` or Supabase JWT):
- *  - `inspect_website`, `resolve_reference_url`, `get_account_balance`,
- *    `create_ad_preview`, `render_ad_video`, `get_production_status`
+ *  - `get_account_balance`, `create_ad_preview`, `render_ad_video`, `get_production_status`
  *
  * 100% Cloudflare Workers compatible (zero Node built-ins).
  */
 
+import {
+  AD_FORMAT_CATEGORIES,
+  AD_FORMAT_IDS,
+  getAdFormatById,
+  listAdFormats,
+} from './ad-formats.js';
 import { authenticateBearer } from './api-tokens.js';
-import { EDIT_COST_MXN, classifyEditOperation } from './edit-cost-policy.js';
 import { UUID, readBounded, rpc } from './generations.js';
-import { SCENE_CATEGORIES, estimateImageCostMxn, resolveSmartImageRoute } from './image-router.js';
-import { resolveReferenceLinkRequest } from './reference-url-resolver.js';
 import { approveStoryboardForAnimation, canStartStoryboardPreview } from './still-approval-gate.js';
-import { inspectStore } from './store-import.js';
 import { own } from './studio.js';
 import {
   PRODUCTION_ERRORS,
@@ -224,7 +225,7 @@ async function hydratePreviewMediaUrls(db, preview) {
 }
 
 /**
- * Canonical registry of all 9 CreativeRush AI MCP tools.
+ * Canonical registry of all 7 CreativeRush AI MCP tools.
  */
 export const MCP_TOOLS = Object.freeze([
   Object.freeze({
@@ -270,140 +271,23 @@ export const MCP_TOOLS = Object.freeze([
   }),
 
   Object.freeze({
-    name: 'estimate_ad_route',
+    name: 'list_ad_formats',
     authRequired: false,
     description:
-      'Estimate exact smart image model routing (MiniMax H3-Image vs Nano Banana Gemini) and MXN cost for a single scene or a batch of ad scenes. Public tool (no authentication required).',
+      'List all 13 proven, industry-agnostic Meta Ad Library creative formats (with recommended editing style, LATAM voice, visual/motion direction, and beat structure), optionally filtered by category or hasProduct. Public tool (no authentication required).',
     inputSchema: {
       type: 'object',
       properties: {
         category: {
           type: 'string',
-          enum: [...SCENE_CATEGORIES],
-          description: 'Optional explicit scene category.',
+          enum: [...AD_FORMAT_CATEGORIES],
+          description: 'Optional format category filter (e.g. "pattern_interrupt", "product_demo", "story_drama", "educational", "authority", "ugc_native").',
         },
-        styleModule: {
-          type: 'string',
-          description: 'Visual style module (e.g. "ugc_realista", "pixar_3d", "producto_pro").',
-        },
-        sceneRole: {
-          type: 'string',
-          description: 'Scene role hint (e.g. "hook", "product_hero", "broll_pain", "character_consistency").',
-        },
-        prompt: {
-          type: 'string',
-          description: 'Visual scene prompt used to infer label density and pain-sensitive cues.',
-        },
-        productType: {
-          type: 'string',
-          description: 'Product category hint (e.g. "supplement", "skincare", "apparel").',
-        },
-        isProduct: {
+        hasProduct: {
           type: 'boolean',
-          description: 'Whether this scene showcases a physical product packaging.',
-        },
-        labelDensity: {
-          type: 'string',
-          enum: ['none', 'minimal', 'dense'],
-          description: 'Packaging label text density ("none", "minimal", or "dense").',
-        },
-        hasFaceReference: {
-          type: 'boolean',
-          description: 'True when preserving an uploaded human face identity (routes exclusively to H3-Image).',
-        },
-        brollPainSensitive: {
-          type: 'boolean',
-          description: 'True for pain/stress/fatigue emotional B-roll.',
-        },
-        hasReference: {
-          type: 'boolean',
-          description: 'Whether an input reference image is supplied for i2i generation.',
-        },
-        batchSize: {
-          type: 'integer',
-          minimum: 1,
-          maximum: 75,
-          description: 'Number of images generated in the same batch (defaults to 1).',
-        },
-        containerWarm: {
-          type: 'boolean',
-          description: 'Whether the GPU container is already warm (defaults to true).',
-        },
-        hasGeminiKey: {
-          type: 'boolean',
-          description: 'Whether Gemini / Nano Banana API key is available (defaults to true for estimation).',
-        },
-        scenes: {
-          type: 'array',
-          description: 'Optional list of scene descriptors to estimate an entire ad batch in one call.',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string' },
-              category: { type: 'string', enum: [...SCENE_CATEGORIES] },
-              styleModule: { type: 'string' },
-              sceneRole: { type: 'string' },
-              prompt: { type: 'string' },
-              productType: { type: 'string' },
-              isProduct: { type: 'boolean' },
-              labelDensity: { type: 'string', enum: ['none', 'minimal', 'dense'] },
-              hasFaceReference: { type: 'boolean' },
-              brollPainSensitive: { type: 'boolean' },
-              hasReference: { type: 'boolean' },
-            },
-            additionalProperties: true,
-          },
-        },
-        editChanges: {
-          type: 'object',
-          description: 'Optional post-render edit description to also estimate warm/cold edit policy routing in MXN.',
-          additionalProperties: true,
+          description: 'Optional filter for formats designed around a visible physical product hero (true) vs story/authority formats (false).',
         },
       },
-      additionalProperties: false,
-    },
-  }),
-
-  Object.freeze({
-    name: 'inspect_website',
-    authRequired: true,
-    description:
-      'Inspect a public HTTPS product or storefront URL to extract brand name, product photos, price, key benefits, trust signals, and ready-to-use `promptContext` for ad scripting. Requires authentication.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        url: {
-          type: 'string',
-          description: 'Public HTTPS URL of the product page, Shopify store, or landing page.',
-        },
-        sales: {
-          type: 'boolean',
-          description: 'Enable sales/direct-response landing extraction mode (defaults to false).',
-        },
-      },
-      required: ['url'],
-      additionalProperties: false,
-    },
-  }),
-
-  Object.freeze({
-    name: 'resolve_reference_url',
-    authRequired: true,
-    description:
-      'Validate and resolve a public reference video URL (Meta Ad Library ?id=..., TikTok, Instagram Reels, YouTube, or direct MP4/MOV/WebM/M4V link) with SSRF protection. Requires authentication.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        url: {
-          type: 'string',
-          description: 'Public reference ad or video URL.',
-        },
-        preferModal: {
-          type: 'boolean',
-          description: 'Hand off direct video URLs to the Modal reference fetcher when configured (defaults to false).',
-        },
-      },
-      required: ['url'],
       additionalProperties: false,
     },
   }),
@@ -438,6 +322,12 @@ export const MCP_TOOLS = Object.freeze([
         brief: {
           type: 'string',
           description: 'Product/offer brief describing what to advertise, target audience, angle, and CTA.',
+        },
+        adFormatId: {
+          type: 'string',
+          enum: [...AD_FORMAT_IDS],
+          description:
+            'Optional proven Meta ad format ID from `list_ad_formats` (automatically applies its recommended editingStyleId and voiceId unless explicitly overridden).',
         },
         voiceId: {
           type: 'string',
@@ -588,166 +478,16 @@ async function toolListEditingStyles(args) {
   };
 }
 
-async function toolEstimateAdRoute(args) {
-  const hasGeminiKey = args.hasGeminiKey !== undefined ? Boolean(args.hasGeminiKey) : true;
-  const containerWarm = args.containerWarm !== undefined ? Boolean(args.containerWarm) : true;
-
-  const editPolicy =
-    args.editChanges && typeof args.editChanges === 'object'
-      ? {
-          classification: classifyEditOperation(args.editChanges, {
-            isContainerWarm: containerWarm,
-            hasGeminiKey,
-          }),
-          unitCostsMxn: EDIT_COST_MXN,
-        }
-      : undefined;
-
-  if (Array.isArray(args.scenes) && args.scenes.length > 0) {
-    const batchSize = Math.max(1, Number(args.batchSize || args.scenes.length) || args.scenes.length);
-    let totalEstimatedCostMxn = 0;
-    const providerCounts = {};
-
-    const sceneRoutes = args.scenes.map((scene, idx) => {
-      const route = resolveSmartImageRoute({
-        category: scene.category,
-        styleModule: scene.styleModule || args.styleModule,
-        sceneRole: scene.sceneRole,
-        prompt: scene.prompt,
-        productType: scene.productType || args.productType,
-        isProduct: scene.isProduct,
-        labelDensity: scene.labelDensity,
-        hasFaceReference: scene.hasFaceReference,
-        brollPainSensitive: scene.brollPainSensitive,
-        hasReference: scene.hasReference,
-        batchSize,
-        containerWarm,
-        hasGeminiKey,
-      });
-
-      const cost = estimateImageCostMxn({
-        provider: route.primary.provider,
-        resolution: route.primary.resolution,
-        model: route.primary.models?.[0] || null,
-        batchSize,
-        containerWarm,
-      });
-
-      totalEstimatedCostMxn += cost.totalPerImageMxn;
-      providerCounts[cost.provider] = (providerCounts[cost.provider] || 0) + 1;
-
-      return {
-        id: scene.id || `s${idx + 1}`,
-        category: route.category,
-        labelDensity: route.labelDensity,
-        primaryProvider: route.primary.provider,
-        resolution: route.primary.resolution,
-        model: cost.model,
-        useOcr: Boolean(route.primary.useOcr),
-        coldOptimizationApplied: route.coldOptimizationApplied,
-        chain: route.chain,
-        costMxn: cost.totalPerImageMxn,
-        estimatedLatencyS: cost.estimatedLatencyS,
-        reason: route.reason,
-      };
-    });
-
-    return {
-      ok: true,
-      mode: 'batch',
-      currency: 'MXN',
-      sceneCount: sceneRoutes.length,
-      containerWarm,
-      providerCounts,
-      totalEstimatedCostMxn: Number(totalEstimatedCostMxn.toFixed(4)),
-      scenes: sceneRoutes,
-      ...(editPolicy ? { editPolicy } : {}),
-    };
-  }
-
-  const batchSize = Math.max(1, Math.min(75, Math.round(Number(args.batchSize || 1) || 1)));
-  const route = resolveSmartImageRoute({
-    category: args.category,
-    styleModule: args.styleModule,
-    sceneRole: args.sceneRole,
-    prompt: args.prompt,
-    productType: args.productType,
-    isProduct: args.isProduct,
-    labelDensity: args.labelDensity,
-    hasFaceReference: args.hasFaceReference,
-    brollPainSensitive: args.brollPainSensitive,
-    hasReference: args.hasReference,
-    batchSize,
-    containerWarm,
-    hasGeminiKey,
-  });
-
-  const cost = estimateImageCostMxn({
-    provider: route.primary.provider,
-    resolution: route.primary.resolution,
-    model: route.primary.models?.[0] || null,
-    batchSize,
-    containerWarm,
-  });
-
+async function toolListAdFormats(args) {
+  const category = typeof args.category === 'string' ? args.category.trim() : '';
+  const hasProduct = typeof args.hasProduct === 'boolean' ? args.hasProduct : undefined;
+  const formats = listAdFormats({ category, hasProduct });
   return {
     ok: true,
-    mode: 'single',
-    currency: 'MXN',
-    batchSize,
-    containerWarm,
-    route: {
-      category: route.category,
-      labelDensity: route.labelDensity,
-      brollPainSensitive: route.brollPainSensitive,
-      coldOptimizationApplied: route.coldOptimizationApplied,
-      primaryProvider: route.primary.provider,
-      resolution: route.primary.resolution,
-      useOcr: Boolean(route.primary.useOcr),
-      task: route.primary.task,
-      chain: route.chain,
-      reason: route.reason,
-    },
-    cost,
-    ...(editPolicy ? { editPolicy } : {}),
+    count: formats.length,
+    categories: [...AD_FORMAT_CATEGORIES],
+    formats,
   };
-}
-
-async function toolInspectWebsite(args, { fetchImpl }) {
-  const url = typeof args.url === 'string' ? args.url.trim() : '';
-  if (!url) {
-    throw new McpParamsError('Missing required parameter: "url" (public HTTPS URL).');
-  }
-  try {
-    const result = await inspectStore(url, fetchImpl, { sales: Boolean(args.sales) });
-    return {
-      ok: true,
-      url: result.url,
-      brand: result.brand,
-      products: result.products || [],
-      websiteContext: result.websiteContext || null,
-      promptContext: result.websiteContext?.promptContext || '',
-    };
-  } catch (err) {
-    const code = err?.code || 'STORE_READ';
-    const message =
-      code === 'STORE_URL'
-        ? 'URL inválida o no pública. Proporciona un enlace HTTPS público de tu tienda o producto.'
-        : 'No pudimos leer esa página web. Verifica que sea pública o proporciona el enlace directo del producto.';
-    throw new McpToolError(code, message);
-  }
-}
-
-async function toolResolveReferenceUrl(args, { env, fetchImpl }) {
-  const url = typeof args.url === 'string' ? args.url.trim() : '';
-  if (!url) {
-    throw new McpParamsError('Missing required parameter: "url" (Meta Ad Library, TikTok, IG, YouTube, or direct MP4 URL).');
-  }
-  const resolved = await resolveReferenceLinkRequest(url, env, fetchImpl, {
-    preferModal: Boolean(args.preferModal),
-  });
-  const { status: _httpStatus, ...payload } = resolved;
-  return payload;
 }
 
 async function toolGetAccountBalance(args, { auth }) {
@@ -841,14 +581,29 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     throw new McpParamsError('Missing required parameter: "brief" (product/offer description).');
   }
 
+  let adFormat = null;
+  if (args.adFormatId !== undefined && args.adFormatId !== null && String(args.adFormatId).trim() !== '') {
+    adFormat = getAdFormatById(args.adFormatId);
+    if (!adFormat) {
+      throw new McpParamsError(
+        `Unknown adFormatId "${args.adFormatId}". Call list_ad_formats to see the 13 proven formats.`,
+      );
+    }
+  }
+
+  const effectiveEditingStyleId = args.editingStyleId
+    ? String(args.editingStyleId).trim()
+    : adFormat?.recommendedEditingStyle || null;
+  const effectiveStyleModule = args.styleModule || adFormat?.recommendedStyleModule || null;
+
   let styleDir;
   try {
-    if (args.editingStyleId) {
-      getEditingStylePreset(args.editingStyleId);
+    if (effectiveEditingStyleId) {
+      getEditingStylePreset(effectiveEditingStyleId);
     }
     styleDir = resolveStyleDirection({
-      moduleId: args.styleModule || null,
-      editingStyleId: args.editingStyleId || null,
+      moduleId: effectiveStyleModule,
+      editingStyleId: effectiveEditingStyleId,
     });
   } catch (err) {
     throw new McpParamsError(
@@ -858,7 +613,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     );
   }
 
-  let voiceId = styleDir.module.defaultVoiceId;
+  let voiceId = adFormat?.recommendedVoice || styleDir.module.defaultVoiceId;
   if (args.voiceId) {
     const canonical = canonicalizeVoiceId(args.voiceId);
     if (!canonical) {
@@ -884,7 +639,8 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
   const productAssetPath = typeof args.productAssetPath === 'string' && args.productAssetPath.trim()
     ? args.productAssetPath.trim()
     : null;
-  const editingStyleId = args.editingStyleId ? String(args.editingStyleId).trim() : null;
+  const editingStyleId = effectiveEditingStyleId;
+  const adFormatId = adFormat?.id || null;
 
   const seconds = await secondsBalance(db, user.id);
   try {
@@ -904,6 +660,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     version: 1,
     status: 'preparing',
     projectId,
+    ...(adFormatId ? { adFormatId } : {}),
     styleModule: styleDir.module.id,
     editingStyleId,
     voiceId,
@@ -925,6 +682,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
         productProfile: 'creator-v1',
         title,
         brief,
+        ...(adFormatId ? { adFormatId } : {}),
         styleModule: styleDir.module.id,
         editingStyleId,
         aspectRatio,
@@ -941,6 +699,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     projectId,
     userId: user.id,
     brief,
+    ...(adFormatId ? { adFormatId } : {}),
     styleModule: styleDir.module.id,
     editingStyleId,
     voiceId,
@@ -960,6 +719,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     status: 'preparing_preview',
     callId: dispatch.callId,
     dispatched: dispatch.dispatched,
+    adFormatId,
     styleModule: styleDir.module.id,
     editingStyleId,
     voiceId,
@@ -1290,9 +1050,7 @@ async function toolGetProductionStatus(args, { auth }) {
 const TOOL_HANDLERS = Object.freeze({
   list_voices: toolListVoices,
   list_editing_styles: toolListEditingStyles,
-  estimate_ad_route: toolEstimateAdRoute,
-  inspect_website: toolInspectWebsite,
-  resolve_reference_url: toolResolveReferenceUrl,
+  list_ad_formats: toolListAdFormats,
   get_account_balance: toolGetAccountBalance,
   create_ad_preview: toolCreateAdPreview,
   render_ad_video: toolRenderAdVideo,
@@ -1419,7 +1177,7 @@ export async function handleMcpRequest(context, { db = null, fetchImpl = fetch }
       return jsonRpcError(
         rpcId,
         JSONRPC_ERRORS.INVALID_PARAMS,
-        `Unknown tool "${toolName}". Call tools/list to inspect the 9 available CreativeRush AI tools.`,
+        `Unknown tool "${toolName}". Call tools/list to inspect the 7 available CreativeRush AI tools.`,
       );
     }
 

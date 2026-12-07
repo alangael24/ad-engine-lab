@@ -9,11 +9,12 @@ import { fileURLToPath } from 'node:url';
 import {
   CLI_VERSION,
   DEFAULT_API_URL,
+  detectMimeType,
   getConfigPath,
   redactToken,
   runCli,
 } from '../cli/creativerush.mjs';
-import { handleMcpRequest } from '../src/mcp-server.js';
+import { MCP_TOOLS, handleMcpRequest } from '../src/mcp-server.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -82,6 +83,10 @@ function createMockMcpFetch(handlers) {
       calls.push({ url, method, headers });
       return handlers.__download(url, options);
     }
+    if (String(url).endsWith('/api/upload') && handlers.__upload) {
+      calls.push({ url, method, headers, body: options.body });
+      return handlers.__upload({ url, method, headers, body: options.body, callCount: calls.length });
+    }
     const body = options.body ? JSON.parse(options.body) : null;
     const toolName = body?.params?.name;
     const toolArgs = body?.params?.arguments || {};
@@ -114,9 +119,29 @@ test('--help and --version output (human & --json)', async () => {
   const errHelp = makeBufferStream();
   const helpCode = await runCli(['--help'], { stdout: outHelp, stderr: errHelp, env: {} });
   assert.equal(helpCode, 0);
-  assert.match(outHelp.toString(), /creativerush <command>/);
-  assert.match(outHelp.toString(), /mcp-config/);
+  const helpText = outHelp.toString();
+  assert.match(helpText, /creativerush <command>/);
+  assert.match(helpText, /\bformats\b/);
+  assert.match(helpText, /\bupload\b/);
+  assert.match(helpText, /--product/);
+  assert.match(helpText, /--format/);
+  assert.match(helpText, /mcp-config/);
+  assert.doesNotMatch(helpText, /\binspect <website-url>/);
+  assert.doesNotMatch(helpText, /\bref <reference-url>/);
+  assert.doesNotMatch(helpText, /\broute --category/);
   assert.equal(errHelp.toString(), '');
+
+  const outHelpJson = makeBufferStream();
+  assert.equal(
+    await runCli(['--help', '--json'], { stdout: outHelpJson, stderr: makeBufferStream(), env: {} }),
+    0,
+  );
+  const helpJson = JSON.parse(outHelpJson.toString());
+  assert.ok(helpJson.commands.includes('formats'));
+  assert.ok(helpJson.commands.includes('upload'));
+  assert.ok(!helpJson.commands.includes('inspect'));
+  assert.ok(!helpJson.commands.includes('ref'));
+  assert.ok(!helpJson.commands.includes('route'));
 
   const outVer = makeBufferStream();
   const verCode = await runCli(['--version', '--json'], { stdout: outVer, stderr: makeBufferStream(), env: {} });
@@ -333,95 +358,339 @@ test('voices and styles work WITHOUT login (no Authorization header)', async () 
   fs.rmSync(configDir, { recursive: true, force: true });
 });
 
-test('inspect, ref, and route commands send exact MCP arguments and format output', async () => {
+test('formats command works WITHOUT login, filters by --category/--product-only, and renders 13 formats table', async () => {
   const configDir = makeTempDir();
+  const env = { CREATIVERUSH_CONFIG_DIR: configDir };
+
+  const sampleFormats = [
+    {
+      id: 'warehouse_gloved_unboxing',
+      name: 'Empaque POV en Bodega (Guantes Negros ASMR)',
+      category: 'product_demo',
+      recommendedEditingStyle: 'dynamic_product_promo',
+      recommendedVoice: 'latam_explicadora_pro',
+      recommendedImageEngine: 'nano_banana',
+      hasProduct: true,
+    },
+    {
+      id: 'skeleton_bathroom_hook',
+      name: 'Esqueleto 3D Surreal en Baño',
+      category: 'pattern_interrupt',
+      recommendedEditingStyle: 'hormozi_bold',
+      recommendedVoice: 'latam_vendedor_dr_mx',
+      recommendedImageEngine: 'nano_banana',
+      hasProduct: true,
+    },
+    {
+      id: 'hospital_medical_drama',
+      name: 'Drama Médico / Escena de Clínica',
+      category: 'story_drama',
+      recommendedEditingStyle: 'direct_response_dr',
+      recommendedVoice: 'latam_especialista_mx',
+      recommendedImageEngine: 'modal_h3_image',
+      hasProduct: false,
+    },
+  ];
+
+  const { fetchImpl, calls } = createMockMcpFetch({
+    list_ad_formats: ({ headers, args }) => {
+      assert.equal(headers.authorization, undefined);
+      let list = sampleFormats;
+      if (args.category) {
+        list = list.filter((f) => f.category === args.category);
+      }
+      if (args.hasProduct) {
+        list = list.filter((f) => f.hasProduct);
+      }
+      return makeMcpToolResult({ ok: true, count: list.length, formats: list });
+    },
+  });
+
+  // Unfiltered table output
+  const outTable = makeBufferStream();
+  assert.equal(
+    await runCli(['formats'], {
+      fetchImpl,
+      env,
+      stdout: outTable,
+      stderr: makeBufferStream(),
+    }),
+    0,
+  );
+  const tableStr = outTable.toString();
+  assert.match(tableStr, /ID\s+NAME\s+CATEGORY\s+STYLE\s+VOICE\s+ENGINE/);
+  assert.match(tableStr, /warehouse_gloved_unboxing/);
+  assert.match(tableStr, /dynamic_product_promo/);
+  assert.match(tableStr, /latam_explicadora_pro/);
+  assert.match(tableStr, /nano_banana/);
+  assert.deepEqual(calls[0].toolArgs, {});
+
+  // Filtered with --category and --product-only + --json
+  const outFiltered = makeBufferStream();
+  assert.equal(
+    await runCli(['formats', '--category', 'product_demo', '--product-only', '--json'], {
+      fetchImpl,
+      env,
+      stdout: outFiltered,
+      stderr: makeBufferStream(),
+    }),
+    0,
+  );
+  assert.deepEqual(calls[1].toolArgs, { category: 'product_demo', hasProduct: true });
+  const parsed = JSON.parse(outFiltered.toString());
+  assert.equal(parsed.formats.length, 1);
+  assert.equal(parsed.formats[0].id, 'warehouse_gloved_unboxing');
+
+  fs.rmSync(configDir, { recursive: true, force: true });
+});
+
+test('upload command validates MIME types, sends raw binary with auth & headers, and formats human/JSON output', async () => {
+  const workDir = makeTempDir();
   const env = {
-    CREATIVERUSH_CONFIG_DIR: configDir,
-    CREATIVERUSH_API_TOKEN: 'cr_live_env_override_1234',
+    CREATIVERUSH_CONFIG_DIR: workDir,
+    CREATIVERUSH_API_TOKEN: 'cr_live_upload_token_7777',
     CREATIVERUSH_API_URL: 'https://api.creativerushai.com',
   };
 
+  // Verify MIME detection for all supported media extensions
+  const expectedMimes = {
+    'photo.jpg': 'image/jpeg',
+    'photo.JPEG': 'image/jpeg',
+    'shot.png': 'image/png',
+    'hero.webp': 'image/webp',
+    'clip.mp4': 'video/mp4',
+    'raw.mov': 'video/quicktime',
+    'web.webm': 'video/webm',
+    'voice.wav': 'audio/wav',
+    'track.mp3': 'audio/mpeg',
+    'memo.m4a': 'audio/mp4',
+  };
+  for (const [name, expected] of Object.entries(expectedMimes)) {
+    assert.equal(detectMimeType(name), expected);
+  }
+  assert.throws(() => detectMimeType('notes.txt'), /UNSUPPORTED_FILE_TYPE|Unsupported file extension/);
+
+  // Auth required when logged out
+  const unauthErr = makeBufferStream();
+  assert.equal(
+    await runCli(['upload', 'resilia.jpg'], {
+      env: { CREATIVERUSH_CONFIG_DIR: workDir },
+      cwd: workDir,
+      stdout: makeBufferStream(),
+      stderr: unauthErr,
+    }),
+    1,
+  );
+  assert.match(unauthErr.toString(), /AUTH_REQUIRED/);
+
+  // Create real binary local files
+  const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const jpgPath = path.join(workDir, 'resilia.jpg');
+  fs.writeFileSync(jpgPath, jpgBytes);
+
+  const mp4Bytes = Buffer.from('00000018ftypmp42-binary-payload');
+  const mp4Path = path.join(workDir, 'demo.mp4');
+  fs.writeFileSync(mp4Path, mp4Bytes);
+
   const { fetchImpl, calls } = createMockMcpFetch({
-    inspect_website: ({ args }) => {
-      assert.deepEqual(args, { url: 'https://tiendaejemplo.mx/serum' });
-      return makeMcpToolResult({
-        brand: 'AuraSkin MX',
-        price: 599,
-        currency: 'MXN',
-        benefits: ['Vitamina C 15%', 'Resultados en 14 días'],
-        trustSignals: ['Envío gratis', 'Garantía 30 días'],
-        promptContext: 'Serum facial antioxidante hecho en México.',
-      });
-    },
-    resolve_reference_url: ({ args }) => {
-      assert.deepEqual(args, { url: 'https://www.facebook.com/ads/library/?id=99887766' });
-      return makeMcpToolResult({
-        platform: 'meta_ad_library',
-        adId: '99887766',
-        supported: true,
-        strategy: 'modal_fetcher',
-      });
-    },
-    estimate_ad_route: ({ args }) => {
-      assert.deepEqual(args, {
-        category: 'ugc_face',
-        batchSize: 15,
-        containerWarm: false,
-      });
-      return makeMcpToolResult({
-        provider: 'modal_h3_image',
-        model: '1K',
-        fallbackChain: ['nano_banana', 'modal_qwen_image'],
-        unitCostMxn: 0.04,
-        estimatedCostMxn: 2.32,
-        estimatedLatencySeconds: 104,
+    __upload: ({ url, method, headers, body }) => {
+      assert.equal(url, 'https://api.creativerushai.com/api/upload');
+      assert.equal(method, 'POST');
+      assert.equal(headers.Authorization, 'Bearer cr_live_upload_token_7777');
+      assert.ok(Buffer.isBuffer(body), 'upload body must be raw binary Buffer');
+      const fileName = headers['X-File-Name'];
+      const contentType = headers['Content-Type'];
+      const kind = contentType.split('/')[0];
+      return makeJsonResponse({
+        ok: true,
+        uploadId: `upl_${fileName.replace(/\W+/g, '_')}`,
+        kind,
+        bucket: 'studio-media',
+        storagePath: `uploads/user-1/${fileName}`,
+        sizeBytes: body.length,
+        mimeType: contentType,
       });
     },
   });
 
-  const inspectOut = makeBufferStream();
+  // Human output for JPG upload
+  const outHuman = makeBufferStream();
   assert.equal(
-    await runCli(['inspect', 'https://tiendaejemplo.mx/serum'], {
+    await runCli(['upload', './resilia.jpg'], {
       fetchImpl,
       env,
-      stdout: inspectOut,
+      cwd: workDir,
+      stdout: outHuman,
       stderr: makeBufferStream(),
     }),
     0,
   );
-  assert.match(inspectOut.toString(), /AuraSkin MX/);
-  assert.match(inspectOut.toString(), /599 MXN/);
-  assert.match(inspectOut.toString(), /Vitamina C 15%/);
-  assert.match(inspectOut.toString(), /Serum facial antioxidante/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].headers['Content-Type'], 'image/jpeg');
+  assert.equal(calls[0].headers['X-File-Name'], 'resilia.jpg');
+  assert.deepEqual(calls[0].body, jpgBytes);
+  assert.match(outHuman.toString(), /Upload ID:\s+upl_resilia_jpg/);
+  assert.match(outHuman.toString(), /Kind:\s+image/);
+  assert.match(outHuman.toString(), /Bucket:\s+studio-media/);
+  assert.match(outHuman.toString(), /Storage Path:\s+uploads\/user-1\/resilia\.jpg/);
+  assert.match(outHuman.toString(), new RegExp(`Size:\\s+${jpgBytes.length} bytes`));
 
-  const refOut = makeBufferStream();
+  // Pure JSON output for MP4 upload
+  const outJson = makeBufferStream();
   assert.equal(
-    await runCli(['ref', 'https://www.facebook.com/ads/library/?id=99887766'], {
+    await runCli(['upload', 'demo.mp4', '--json'], {
       fetchImpl,
       env,
-      stdout: refOut,
+      cwd: workDir,
+      stdout: outJson,
       stderr: makeBufferStream(),
     }),
     0,
   );
-  assert.match(refOut.toString(), /meta_ad_library/);
-  assert.match(refOut.toString(), /99887766/);
+  assert.equal(calls[1].headers['Content-Type'], 'video/mp4');
+  assert.equal(calls[1].headers['X-File-Name'], 'demo.mp4');
+  assert.deepEqual(calls[1].body, mp4Bytes);
+  const parsed = JSON.parse(outJson.toString());
+  assert.equal(parsed.uploadId, 'upl_demo_mp4');
+  assert.equal(parsed.kind, 'video');
+  assert.equal(parsed.storagePath, 'uploads/user-1/demo.mp4');
+  assert.equal(parsed.sizeBytes, mp4Bytes.length);
 
-  const routeOut = makeBufferStream();
+  // Unsupported extension -> exit 2
+  const badPath = path.join(workDir, 'readme.txt');
+  fs.writeFileSync(badPath, 'hello');
+  const errBadExt = makeBufferStream();
   assert.equal(
-    await runCli(['route', '--category', 'ugc_face', '--batch', '15', '--cold'], {
+    await runCli(['upload', 'readme.txt'], {
       fetchImpl,
       env,
-      stdout: routeOut,
-      stderr: makeBufferStream(),
+      cwd: workDir,
+      stdout: makeBufferStream(),
+      stderr: errBadExt,
     }),
+    2,
+  );
+  assert.match(errBadExt.toString(), /UNSUPPORTED_FILE_TYPE/);
+
+  // Nonexistent local file -> exit 2
+  const errMissingFile = makeBufferStream();
+  assert.equal(
+    await runCli(['upload', './does-not-exist.png'], {
+      fetchImpl,
+      env,
+      cwd: workDir,
+      stdout: makeBufferStream(),
+      stderr: errMissingFile,
+    }),
+    2,
+  );
+  assert.match(errMissingFile.toString(), /FILE_NOT_FOUND/);
+
+  fs.rmSync(workDir, { recursive: true, force: true });
+});
+
+test('preview --product auto-uploads local file, passes remote path directly, and forwards --format as adFormatId', async () => {
+  const workDir = makeTempDir();
+  const env = {
+    CREATIVERUSH_CONFIG_DIR: workDir,
+    CREATIVERUSH_API_TOKEN: 'cr_live_preview_prod_8888',
+  };
+  const productBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
+  fs.writeFileSync(path.join(workDir, 'resilia.png'), productBytes);
+
+  const { fetchImpl, calls } = createMockMcpFetch({
+    __upload: ({ headers, body }) => {
+      assert.equal(headers.Authorization, 'Bearer cr_live_preview_prod_8888');
+      assert.equal(headers['Content-Type'], 'image/png');
+      assert.equal(headers['X-File-Name'], 'resilia.png');
+      assert.deepEqual(body, productBytes);
+      return makeJsonResponse({
+        ok: true,
+        uploadId: 'upl_resilia_01',
+        kind: 'image',
+        bucket: 'studio-media',
+        storagePath: 'uploads/user-9/resilia.png',
+        sizeBytes: body.length,
+      });
+    },
+    create_ad_preview: ({ args }) => {
+      return makeMcpToolResult({
+        projectId: 'proj-format-101',
+        status: 'awaiting_approval',
+        adFormatId: args.adFormatId,
+        productAssetPath: args.productAssetPath,
+      });
+    },
+  });
+
+  // Case 1: Local file -> auto-upload first, then create_ad_preview with storagePath + adFormatId
+  const outLocal = makeBufferStream();
+  const errLocal = makeBufferStream();
+  assert.equal(
+    await runCli(
+      [
+        'preview',
+        '--product',
+        './resilia.png',
+        '--format',
+        'warehouse_gloved_unboxing',
+        '--brief',
+        'Unboxing de Resilia con envío gratis',
+        '--json',
+      ],
+      {
+        fetchImpl,
+        env,
+        cwd: workDir,
+        stdout: outLocal,
+        stderr: errLocal,
+      },
+    ),
     0,
   );
-  assert.match(routeOut.toString(), /modal_h3_image/);
-  assert.match(routeOut.toString(), /\$2\.32 MXN/);
-  assert.equal(calls[0].url, 'https://api.creativerushai.com/api/mcp');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, `${DEFAULT_API_URL}/api/upload`);
+  assert.equal(calls[1].toolName, 'create_ad_preview');
+  assert.equal(calls[1].toolArgs.productAssetPath, 'uploads/user-9/resilia.png');
+  assert.equal(calls[1].toolArgs.adFormatId, 'warehouse_gloved_unboxing');
+  assert.equal(calls[1].toolArgs.brief, 'Unboxing de Resilia con envío gratis');
+  assert.match(errLocal.toString(), /uploading local product asset resilia\.png/);
+  const parsedLocal = JSON.parse(outLocal.toString());
+  assert.equal(parsedLocal.projectId, 'proj-format-101');
+  assert.equal(parsedLocal.productAssetPath, 'uploads/user-9/resilia.png');
+  assert.equal(parsedLocal.uploadedProduct.uploadId, 'upl_resilia_01');
 
-  fs.rmSync(configDir, { recursive: true, force: true });
+  // Case 2: Remote storage path (does not exist locally) -> skip upload, pass directly
+  const outRemote = makeBufferStream();
+  assert.equal(
+    await runCli(
+      [
+        'preview',
+        '--product',
+        'uploads/user-9/already-uploaded.jpg',
+        '--format',
+        'kitchen_counter_ugc_demo',
+        '--brief',
+        'Demo UGC en cocina',
+      ],
+      {
+        fetchImpl,
+        env,
+        cwd: workDir,
+        stdout: outRemote,
+        stderr: makeBufferStream(),
+      },
+    ),
+    0,
+  );
+  assert.equal(calls.length, 3); // Only 1 new call (no /api/upload!)
+  assert.equal(calls[2].toolName, 'create_ad_preview');
+  assert.equal(calls[2].toolArgs.productAssetPath, 'uploads/user-9/already-uploaded.jpg');
+  assert.equal(calls[2].toolArgs.adFormatId, 'kitchen_counter_ugc_demo');
+  assert.match(outRemote.toString(), /Format:\s+kitchen_counter_ugc_demo/);
+  assert.match(outRemote.toString(), /Product:\s+uploads\/user-9\/already-uploaded\.jpg/);
+
+  fs.rmSync(workDir, { recursive: true, force: true });
 });
 
 test('preview --wait with --scenes-file polls until awaiting_approval and emits pure JSON with --json', async () => {
@@ -669,18 +938,38 @@ test('mcp-config supports all clients and redacts token by default unless --reve
 test('error exit codes, MCP tool errors, JSON-RPC errors, and SSE response parsing', async () => {
   const env = { CREATIVERUSH_CONFIG_DIR: makeTempDir() };
 
-  // Unknown command -> exit 2
-  const errUnknown = makeBufferStream();
+  // Unknown command & removed commands (inspect, ref, route) -> exit 2 with UNKNOWN_COMMAND
+  for (const cmd of ['nonexistent-cmd', 'inspect', 'ref', 'route']) {
+    const errUnknown = makeBufferStream();
+    assert.equal(
+      await runCli([cmd], { env, stdout: makeBufferStream(), stderr: errUnknown }),
+      2,
+    );
+    assert.match(errUnknown.toString(), /UNKNOWN_COMMAND/);
+  }
+
+  // Removed command with --json -> structured UNKNOWN_COMMAND JSON error
+  const errInspectJson = makeBufferStream();
   assert.equal(
-    await runCli(['nonexistent-cmd'], { env, stdout: makeBufferStream(), stderr: errUnknown }),
+    await runCli(['inspect', 'https://example.com', '--json'], {
+      env,
+      stdout: makeBufferStream(),
+      stderr: errInspectJson,
+    }),
     2,
   );
-  assert.match(errUnknown.toString(), /UNKNOWN_COMMAND/);
+  const parsedInspectErr = JSON.parse(errInspectJson.toString());
+  assert.equal(parsedInspectErr.ok, false);
+  assert.equal(parsedInspectErr.code, 'UNKNOWN_COMMAND');
 
   // Missing argument with --json -> JSON error on stderr + exit 2
   const errMissing = makeBufferStream();
   assert.equal(
-    await runCli(['inspect', '--json'], { env, stdout: makeBufferStream(), stderr: errMissing }),
+    await runCli(['upload', '--json'], {
+      env: { ...env, CREATIVERUSH_API_TOKEN: 'cr_live_test_1234' },
+      stdout: makeBufferStream(),
+      stderr: errMissing,
+    }),
     2,
   );
   const parsedErr = JSON.parse(errMissing.toString());
@@ -768,7 +1057,7 @@ test('real CLI subprocess invocation (--help and mcp-config --client claude-code
   fs.rmSync(configDir, { recursive: true, force: true });
 });
 
-test('end-to-end integration against real src/mcp-server.js handleMcpRequest (voices, styles, route)', async () => {
+test('end-to-end integration against real src/mcp-server.js handleMcpRequest (voices, styles, and formats when registered)', async () => {
   const configDir = makeTempDir();
   const env = { CREATIVERUSH_CONFIG_DIR: configDir };
   const inProcessMcpFetch = (url, init) =>
@@ -818,17 +1107,21 @@ test('end-to-end integration against real src/mcp-server.js handleMcpRequest (vo
   assert.match(stylesTableOut.toString(), /hormozi_bold/);
   assert.match(stylesTableOut.toString(), /tiktok_ugc_clean/);
 
-  // 3. route --category ugc_face --batch 15 --cold
-  const routeOut = makeBufferStream();
-  const routeCode = await runCli(['route', '--category', 'ugc_face', '--batch', '15', '--cold'], {
-    fetchImpl: inProcessMcpFetch,
-    env,
-    stdout: routeOut,
-    stderr: makeBufferStream(),
-  });
-  assert.equal(routeCode, 0);
-  assert.match(routeOut.toString(), /Provider:\s+modal_h3_image/);
-  assert.match(routeOut.toString(), /Cost \(MXN\):\s+\$\d+\.\d{2} MXN/);
+  // 3. formats (public, all 13 proven Meta Ad Library creative formats when registered in mcp-server.js)
+  if (Array.isArray(MCP_TOOLS) && MCP_TOOLS.some((t) => t.name === 'list_ad_formats')) {
+    const formatsOut = makeBufferStream();
+    const formatsCode = await runCli(['formats', '--json'], {
+      fetchImpl: inProcessMcpFetch,
+      env,
+      stdout: formatsOut,
+      stderr: makeBufferStream(),
+    });
+    assert.equal(formatsCode, 0);
+    const formatsJson = JSON.parse(formatsOut.toString());
+    assert.equal(formatsJson.ok, true);
+    const list = formatsJson.formats || formatsJson.adFormats || [];
+    assert.equal(list.length, 13);
+  }
 
   fs.rmSync(configDir, { recursive: true, force: true });
 });

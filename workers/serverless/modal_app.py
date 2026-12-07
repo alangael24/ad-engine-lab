@@ -15,15 +15,14 @@ from pathlib import Path
 import modal
 
 app = modal.App("creativerush-gpu")
-# CPU-only lightweight orchestrator image (FFmpeg + DejaVu fonts + yt-dlp, $0.00/hr idle, ~$0.02 MXN per ad assembly)
+# CPU-only lightweight orchestrator image (FFmpeg + DejaVu fonts, $0.00/hr idle, ~$0.02 MXN per ad assembly)
 orchestrator_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "fonts-dejavu-core")
-    .pip_install("fastapi[standard]", "yt-dlp")
+    .pip_install("fastapi[standard]")
     .add_local_file("workers/serverless/ad_orchestrator.py", "/opt/creativerush/workers/serverless/ad_orchestrator.py")
     .add_local_file("workers/serverless/image_router.py", "/opt/creativerush/workers/serverless/image_router.py")
     .add_local_file("workers/serverless/editing_styles.py", "/opt/creativerush/workers/serverless/editing_styles.py")
-    .add_local_file("workers/serverless/reference_url_fetcher.py", "/opt/creativerush/workers/serverless/reference_url_fetcher.py")
 )
 
 models_vol = modal.Volume.from_name("creativerush-models", create_if_missing=True)
@@ -413,39 +412,6 @@ class AdPipelineWorker:
             h3_batch_spawn_fn=lambda jobs: h3_cls.run_batch_clips.spawn(jobs),
         )
 
-    @modal.method()
-    def fetch_reference_url_rpc(self, payload: dict):
-        import tempfile
-        sys.path.insert(0, "/opt/creativerush/workers/serverless")
-        from reference_url_fetcher import fetch_reference_video
-        raw_url = str((payload or {}).get("url") or (payload or {}).get("referenceUrl") or "").strip()
-        with tempfile.TemporaryDirectory(prefix="ref_url_") as td:
-            res = fetch_reference_video(raw_url, td)
-            if not res.get("ok"):
-                return res
-            user_id = str((payload or {}).get("userId") or "").strip()
-            video_path = Path(res["video_path"])
-            storage_path = None
-            if user_id and video_path.exists():
-                try:
-                    import uuid
-                    from ad_orchestrator import SupabaseAdmin
-                    db = SupabaseAdmin(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""))
-                    storage_path = f"{user_id}/references/{uuid.uuid4()}.mp4"
-                    db.upload_storage("generation-references", storage_path, video_path.read_bytes(), "video/mp4")
-                except Exception as up_err:
-                    res["upload_warning"] = str(up_err)
-            return {
-                "ok": True,
-                "platform": res.get("platform"),
-                "storagePath": storage_path,
-                "duration_s": res.get("duration_s"),
-                "width": res.get("width"),
-                "height": res.get("height"),
-                "fps": res.get("fps"),
-                "size_bytes": res.get("size_bytes"),
-            }
-
     @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
     def dispatch(self, payload: dict):
         """Non-blocking dispatcher called by Cloudflare Pages — spawns background Modal job and returns 202 immediately."""
@@ -456,6 +422,4 @@ class AdPipelineWorker:
         if action == "render_final":
             call = self.run_render_async.spawn(payload)
             return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
-        if action == "fetch_reference_url":
-            return self.fetch_reference_url_rpc.local(payload)
         return {"ok": False, "error": "ORCHESTRATOR_INVALID_ACTION"}
