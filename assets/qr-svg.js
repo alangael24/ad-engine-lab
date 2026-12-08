@@ -208,11 +208,15 @@ function makeMatrix(version, codewords) {
     setFunc(i, 6, i % 2 === 0);
   }
 
-  // Alignment patterns
+  // Alignment patterns (skip only the 3 finder corners, NOT timing-line intersections!)
   const pos = ALIGN_POS[version];
   for (const r of pos) {
     for (const c of pos) {
-      if (isFunc[r][c]) continue;
+      const inFinder =
+        (r <= 8 && c <= 8) ||
+        (r <= 8 && c >= size - 9) ||
+        (r >= size - 9 && c <= 8);
+      if (inFinder) continue;
       for (let dr = -2; dr <= 2; dr += 1) {
         for (let dc = -2; dc <= 2; dc += 1) {
           const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
