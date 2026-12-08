@@ -21,6 +21,8 @@ import { getAuthClient, apiRequest } from './auth-client.js';
 
   let phIdx = 0;
   let pickedStyle = null; // null = 100% free style by default!
+  let pickedFormat = null; // optional E-com Ad Format Blueprint from /formatos/
+  let scriptLabState = null; // optional pre-approved Script Lab v2 scenes + hookVariants
   let selectedVoiceShort = 'Sofía';
   let selectedDurLabel = '1 min';
   let productAttachment = null;
@@ -73,6 +75,17 @@ import { getAuthClient, apiRequest } from './auth-client.js';
         refFileObj = null;
         if ($('refVideoFile')) $('refVideoFile').value = '';
         if ($('railRefFile')) $('railRefFile').value = '';
+        renderChips();
+      });
+      strip.appendChild(el);
+    }
+
+    if (pickedFormat) {
+      const el = document.createElement('span');
+      el.className = 'cr-chip style-chip';
+      el.innerHTML = `<span>📐 Formato: <strong>${pickedFormat.name}</strong></span><button type="button" aria-label="Quitar formato">×</button>`;
+      el.querySelector('button').addEventListener('click', () => {
+        pickedFormat = null;
         renderChips();
       });
       strip.appendChild(el);
@@ -208,6 +221,206 @@ import { getAuthClient, apiRequest } from './auth-client.js';
     if (e.target === $('howModal')) $('howModal').classList.remove('open');
   });
 
+  // Hydrate optional ?format=<id> selected from /formatos/ E-com Library
+  async function loadFormatFromQuery() {
+    const params = new URLSearchParams(window.location.search);
+    const fmtId = (params.get('format') || '').trim();
+    if (!fmtId) return;
+    try {
+      const res = await fetch(`/api/formats?id=${encodeURIComponent(fmtId)}`);
+      const data = await res.json();
+      if (!data?.ok || !data.format) return;
+      pickedFormat = data.format;
+      if (pickedFormat.recommendedStyleModule) {
+        const matchCard = document.querySelector(`#exampleRail .cr-ex-card[data-mod="${CSS.escape(pickedFormat.recommendedStyleModule)}"]`);
+        if (matchCard) {
+          document.querySelectorAll('#exampleRail .cr-ex-card').forEach((c) => c.classList.remove('picked'));
+          matchCard.classList.add('picked');
+          pickedStyle = { mod: matchCard.dataset.mod, label: matchCard.dataset.label };
+        }
+      }
+      if (pickedFormat.recommendedVoice) {
+        const vBtn = document.querySelector(`#voiceList .cr-pop-item[data-voice="${CSS.escape(pickedFormat.recommendedVoice)}"]`);
+        if (vBtn) {
+          selectedVoiceId = vBtn.dataset.voice;
+          selectedVoiceShort = vBtn.dataset.short || selectedVoiceShort;
+          document.querySelectorAll('#voiceList .cr-pop-item').forEach((b) => b.classList.toggle('active', b === vBtn));
+          refreshSettingsLabel();
+        }
+      }
+      const ta = $('promptInput');
+      if (ta && !ta.value.trim()) {
+        const sampleHook = pickedFormat.hookTemplates?.[0] || pickedFormat.hookPattern || '';
+        ta.placeholder = `Describe tu producto para "${pickedFormat.name}". Ej: ${sampleHook}`;
+      }
+      renderChips();
+      showToast(`Formato cargado: ${pickedFormat.name}`);
+    } catch {}
+  }
+  loadFormatFromQuery();
+
+  // Inline Script Lab + 3 Hook Lab switcher (0 GPU cost before preview)
+  function renderScriptLabPanel() {
+    const panel = $('scriptLabPanel');
+    if (!panel) return;
+    if (!scriptLabState || !Array.isArray(scriptLabState.scenes) || !scriptLabState.scenes.length) {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+
+    const q = scriptLabState.quality || {};
+    const qBadge = $('scriptQualityBadge');
+    if (qBadge) {
+      const score = Number.isFinite(q.score) ? q.score : 85;
+      qBadge.textContent = `Score ${score}/100 · ${q.grade || 'A'} · ~${Math.round(q.estimatedSeconds || 0)}s`;
+      const good = score >= 78;
+      qBadge.style.color = good ? '#34d399' : '#fbbf24';
+      qBadge.style.borderColor = good ? 'rgba(52,211,153,0.35)' : 'rgba(251,191,36,0.35)';
+      qBadge.style.background = good ? 'rgba(52,211,153,0.12)' : 'rgba(251,191,36,0.12)';
+    }
+    const srcBadge = $('scriptSourceBadge');
+    if (srcBadge) {
+      srcBadge.textContent =
+        scriptLabState.source === 'llm_v2'
+          ? `Motor v2 (${scriptLabState.adFormatName || 'Direct Response'})`
+          : `Plantilla editable (${scriptLabState.adFormatName || 'Blueprint'})`;
+    }
+
+    const hookRow = $('hookVariantRow');
+    if (hookRow) {
+      hookRow.innerHTML = '';
+      (scriptLabState.hookVariants || []).forEach((hv, idx) => {
+        const active = scriptLabState.selectedHookAngle
+          ? scriptLabState.selectedHookAngle === hv.id
+          : idx === 0;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.style.cssText = `
+          text-align:left;padding:9px 10px;border-radius:10px;cursor:pointer;font-family:inherit;
+          background:${active ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.03)'};
+          border:1px solid ${active ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.1)'};
+          color:#f5f5f7;
+        `;
+        btn.innerHTML = `<div style="font-family:'Geist Mono',monospace;font-size:10px;text-transform:uppercase;color:${active ? '#fff' : '#9b9da8'};margin-bottom:4px;">${active ? '● ' : ''}${hv.label || hv.id}</div><div style="font-size:12px;line-height:1.35;">“${hv.text}”</div>`;
+        btn.addEventListener('click', () => {
+          scriptLabState.selectedHookAngle = hv.id;
+          if (hv.hookBanner) scriptLabState.hookBanner = hv.hookBanner;
+          if (scriptLabState.scenes[0]) scriptLabState.scenes[0].text = hv.text;
+          renderScriptLabPanel();
+          rescoreScriptLab();
+        });
+        hookRow.appendChild(btn);
+      });
+    }
+
+    const listEl = $('scriptBeatsList');
+    if (listEl) {
+      listEl.innerHTML = '';
+      scriptLabState.scenes.forEach((sc, idx) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:8px 10px;';
+        const badge = document.createElement('span');
+        badge.style.cssText = "font-family:'Geist Mono',monospace;font-size:11px;color:#9b9da8;min-width:44px;padding-top:4px;";
+        badge.textContent = `${idx + 1}. ${sc.isProduct ? '📦' : '🎬'}`;
+        const input = document.createElement('textarea');
+        input.rows = 2;
+        input.value = sc.text || '';
+        input.style.cssText = 'flex:1;background:transparent;border:0;color:#f5f5f7;font-family:inherit;font-size:13px;line-height:1.4;resize:vertical;outline:none;';
+        input.addEventListener('input', () => {
+          sc.text = input.value;
+          clearTimeout(rescoreScriptLab._t);
+          rescoreScriptLab._t = setTimeout(rescoreScriptLab, 350);
+        });
+        row.appendChild(badge);
+        row.appendChild(input);
+        listEl.appendChild(row);
+      });
+    }
+
+    const issuesEl = $('scriptIssuesBox');
+    if (issuesEl) {
+      const issues = Array.isArray(q.issues) ? q.issues : [];
+      if (issues.length) {
+        issuesEl.hidden = false;
+        issuesEl.textContent = `Sugerencias: ${issues.slice(0, 2).map((i) => i.message).join(' · ')}`;
+      } else {
+        issuesEl.hidden = true;
+      }
+    }
+  }
+
+  async function rescoreScriptLab() {
+    if (!scriptLabState?.scenes?.length) return;
+    try {
+      const res = await fetch('/api/script-lab', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          action: 'score',
+          scenes: scriptLabState.scenes,
+          targetSeconds: selectedTargetSeconds,
+          adFormatId: pickedFormat?.id || scriptLabState.adFormatId || null,
+          styleModule: pickedStyle?.mod || scriptLabState.styleModule || null,
+        }),
+      });
+      const data = await res.json();
+      if (data?.ok && data.quality) {
+        scriptLabState.quality = data.quality;
+        renderScriptLabPanel();
+      }
+    } catch {}
+  }
+
+  async function runScriptLab() {
+    const brief = ($('promptInput')?.value || '').trim();
+    if (!brief) {
+      $('promptInput')?.focus();
+      showToast('Escribe primero tu producto o idea para crear el guion + 3 hooks.');
+      return;
+    }
+    const btn = $('btnScriptLab');
+    if (btn) btn.disabled = true;
+    showToast('Escribiendo guion viral + 3 hooks…');
+    try {
+      const headers = { 'content-type': 'application/json' };
+      if (currentSession?.access_token) {
+        headers.authorization = `Bearer ${currentSession.access_token}`;
+      }
+      const res = await fetch('/api/script-lab', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'generate',
+          brief,
+          adFormatId: pickedFormat?.id || null,
+          styleModule: pickedStyle?.mod && pickedStyle.mod !== 'free' ? pickedStyle.mod : null,
+          targetSeconds: selectedTargetSeconds,
+        }),
+      });
+      const data = await res.json();
+      if (!data?.ok || !data.script) throw new Error(data?.error || 'Error generando guion');
+      scriptLabState = data.script;
+      renderScriptLabPanel();
+      showToast(
+        data.script.source === 'llm_v2'
+          ? 'Guion + 3 hooks listos. Elige tu favorito y edita si quieres.'
+          : 'Plantilla estructurada lista. Edítala y dale Ver preview.',
+      );
+    } catch (err) {
+      showToast(err?.message || 'No pudimos generar el guion ahorita.');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  $('btnScriptLab')?.addEventListener('click', runScriptLab);
+  $('btnRegenScriptLab')?.addEventListener('click', runScriptLab);
+  $('btnCloseScriptLab')?.addEventListener('click', () => {
+    scriptLabState = null;
+    renderScriptLabPanel();
+  });
+
   // Restore any draft saved before login redirect
   try {
     const saved = JSON.parse(sessionStorage.getItem('cr_studio_draft') || 'null');
@@ -311,12 +524,28 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       $('prep1s').textContent = '✓ Listo';
       $('prep2s').textContent = 'Enviando a GPU…';
 
+      const approvedPresetScenes =
+        scriptLabState && Array.isArray(scriptLabState.scenes) && scriptLabState.scenes.length >= 2
+          ? scriptLabState.scenes.map((sc, idx) => ({
+              id: sc.id || `s${idx + 1}`,
+              index: idx + 1,
+              text: String(sc.text || '').trim(),
+              imagePrompt: sc.imagePrompt,
+              motionPrompt: sc.motionPrompt,
+              transition: idx === 0 ? 'cut' : sc.transition === 'continue' ? 'continue' : 'cut',
+              isProduct: Boolean(sc.isProduct),
+            }))
+          : null;
+
       const created = await apiRequest('/api/studio-preview', {
         method: 'POST',
         body: {
           action: 'create_and_prepare',
           brief,
           styleModule: mod,
+          ...(pickedFormat ? { adFormatId: pickedFormat.id, editingStyle: pickedFormat.recommendedEditingStyle } : {}),
+          ...(approvedPresetScenes ? { presetScenes: approvedPresetScenes } : {}),
+          ...(scriptLabState?.hookBanner ? { hookBanner: scriptLabState.hookBanner } : {}),
           voiceId: selectedVoiceId,
           aspectRatio: '9:16',
           targetSeconds,

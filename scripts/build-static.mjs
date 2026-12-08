@@ -46,6 +46,7 @@ const staticEntries = [
   "mcp",
   "ver",
   "oauth",
+  "formatos",
 ];
 
 // Fail before publishing if the public landing styles are missing.

@@ -11,11 +11,20 @@
 import { readEvents } from '../assets/chat-stream.js';
 import { SCRIPT_MODEL, WORKFLOW_MODEL } from '../assets/model-routing.js';
 import { openCodeHeaders } from './model-provider.js';
+import { getAdFormatById } from './ad-formats.js';
 import {
-  buildScriptSystemPrompt,
   enforcePlaybookPromptGuards,
   getConceptPlaybook,
 } from './concept-playbooks.js';
+import {
+  HOOK_ANGLE_META,
+  applyHookVariant,
+  buildBlueprintTemplateScript,
+  buildCopywriterSystemPrompt,
+  buildStoryboardDirectorPrompt,
+  resolveTargetSceneCount,
+  scoreScriptQuality,
+} from './script-engine-v2.js';
 
 const STYLE_DIRECTIVES = {
   ugc_realista: 'Single full-frame 9:16 shot, authentic Latin American handheld TikTok UGC filmed on iPhone in warm natural daylight, relatable creator speaking naturally, clean real product packaging.',
@@ -92,23 +101,16 @@ function stripJsonFences(raw) {
   return s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
 }
 
-export async function generateScriptWithOpenAI(
+async function callLlmJsonProviders(
   env,
-  { brief, styleModule = 'ugc_realista', targetSeconds = 35, fetchImpl = fetch, diagnostics = null } = {},
+  { sysPrompt, userPrompt, temperature = 0.7, maxTokens = 4500, fetchImpl = fetch, diagnostics = null } = {},
 ) {
   const geminiKey = String(env?.GEMINI_API_KEY || '').trim();
   const openaiKey = String(
     env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY || '',
   ).trim();
   const zenKey = String(env?.OPENCODE_API_KEY || env?.REFERENCE_FLASH_KEY || '').trim();
-  const cleanBrief = String(brief || '').trim();
-  if ((!geminiKey && !openaiKey && !zenKey) || !cleanBrief) return null;
-
-  const sceneCount = Math.max(5, Math.min(12, Math.round(Number(targetSeconds || 30) / 3.2)));
-  const styleDesc = STYLE_DIRECTIVES[styleModule] || STYLE_DIRECTIVES.ugc_realista;
-  const playbook = getConceptPlaybook(styleModule);
-  const sysPrompt = buildScriptSystemPrompt({ styleModule, targetSeconds });
-  const userPrompt = `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida). Devuelve únicamente un objeto JSON válido.`;
+  if (!geminiKey && !openaiKey && !zenKey) return null;
 
   const providers = [];
   if (geminiKey) {
@@ -124,8 +126,8 @@ export async function generateScriptWithOpenAI(
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
         generationConfig: {
           responseMimeType: 'application/json',
-          temperature: 0.7,
-          maxOutputTokens: 8192,
+          temperature,
+          maxOutputTokens: Math.max(4096, maxTokens),
         },
       },
     });
@@ -145,8 +147,8 @@ export async function generateScriptWithOpenAI(
         model: String(env?.ZEN_SCRIPT_MODEL || 'deepseek-flash'),
         reasoning_effort: 'none',
         stream: true,
-        max_tokens: 3200,
-        temperature: 0.7,
+        max_tokens: maxTokens,
+        temperature,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: sysPrompt },
@@ -163,7 +165,7 @@ export async function generateScriptWithOpenAI(
       headers: { authorization: `Bearer ${openaiKey}`, 'content-type': 'application/json' },
       body: {
         model: String(env?.OPENAI_SCRIPT_MODEL || 'gpt-4o-mini'),
-        temperature: 0.7,
+        temperature,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: sysPrompt },
@@ -180,7 +182,7 @@ export async function generateScriptWithOpenAI(
         model: String(env?.OPENAI_SCRIPT_MODEL || WORKFLOW_MODEL || 'gpt-6-astra'),
         store: false,
         reasoning: { effort: 'low' },
-        max_output_tokens: 4500,
+        max_output_tokens: maxTokens,
         text: { format: { type: 'json_object' } },
         input: [
           { role: 'system', content: sysPrompt },
@@ -204,8 +206,8 @@ export async function generateScriptWithOpenAI(
         model: SCRIPT_MODEL,
         reasoning_effort: 'none',
         stream: true,
-        max_tokens: 3200,
-        temperature: 0.7,
+        max_tokens: maxTokens,
+        temperature,
         messages: [
           { role: 'system', content: sysPrompt },
           { role: 'user', content: userPrompt },
@@ -282,34 +284,7 @@ export async function generateScriptWithOpenAI(
         continue;
       }
       const parsed = JSON.parse(cleaned.slice(startIdx, endIdx + 1));
-      const rawScenes = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
-      if (rawScenes.length < 2) {
-        if (Array.isArray(diagnostics)) diagnostics.push({ provider: prov.name, status: res.status, err: `scenes_${rawScenes.length}` });
-        continue;
-      }
-
-      const scenes = rawScenes.slice(0, 12).map((sc, idx) => ({
-        id: `s${idx + 1}`,
-        index: idx + 1,
-        text: String(sc?.text || '').trim(),
-        imagePrompt: String(sc?.imagePrompt || `9:16 ${styleDesc}`).trim(),
-        motionPrompt: String(
-          sc?.motionPrompt || 'Slow smooth steady camera push-in, single fluid 24fps motion, zero flicker, no lipsync, no text.',
-        ).trim(),
-        transition: idx === 0 ? 'cut' : sc?.transition === 'continue' ? 'continue' : 'cut',
-        isProduct: Boolean(sc?.isProduct ?? (idx === rawScenes.length - 1 || idx === Math.floor(rawScenes.length / 2))),
-      })).filter((sc) => sc.text.length > 0);
-
-      if (scenes.length < 2) {
-        if (Array.isArray(diagnostics)) diagnostics.push({ provider: prov.name, status: res.status, err: 'empty_scene_texts' });
-        continue;
-      }
-      const guardedScenes = enforcePlaybookPromptGuards(scenes, styleModule);
-      return {
-        provider: prov.name,
-        hookBanner: String(parsed?.hookBanner || playbook?.defaultHookBanner || 'MIRA ESTO ANTES DE COMPRAR').toUpperCase().slice(0, 42),
-        scenes: guardedScenes,
-      };
+      return { provider: prov.name, parsed };
     } catch (err) {
       if (Array.isArray(diagnostics)) {
         diagnostics.push({
@@ -322,6 +297,295 @@ export async function generateScriptWithOpenAI(
     }
   }
   return null;
+}
+
+function normalizeHookVariants(rawVariants, fallbackHookText, fallbackBanner) {
+  const byId = new Map();
+  for (const item of Array.isArray(rawVariants) ? rawVariants : []) {
+    const id = String(item?.id || '').trim();
+    const text = String(item?.text || '').trim();
+    if (id && text) {
+      byId.set(id, {
+        id,
+        label: String(item?.label || '').trim(),
+        text,
+        hookBanner: String(item?.hookBanner || fallbackBanner || '').toUpperCase().slice(0, 42),
+      });
+    }
+  }
+  return HOOK_ANGLE_META.map((meta, idx) => {
+    const found = byId.get(meta.id) || (Array.isArray(rawVariants) ? rawVariants[idx] : null);
+    const text = String(found?.text || fallbackHookText || '').trim();
+    return {
+      id: meta.id,
+      label: found?.label || meta.label,
+      description: meta.description,
+      text,
+      hookBanner: String(found?.hookBanner || fallbackBanner || '').toUpperCase().slice(0, 42),
+    };
+  }).filter((v) => v.text.length > 0);
+}
+
+export async function generateScriptWithOpenAI(
+  env,
+  {
+    brief,
+    styleModule = 'ugc_realista',
+    adFormatId = null,
+    hookAngle = null,
+    referenceBlueprint = null,
+    targetSeconds = 35,
+    fetchImpl = fetch,
+    diagnostics = null,
+  } = {},
+) {
+  const cleanBrief = String(brief || '').trim();
+  if (!cleanBrief) return null;
+
+  const format = adFormatId ? getAdFormatById(adFormatId) : null;
+  const effectiveStyle = styleModule || format?.recommendedStyleModule || 'ugc_realista';
+  const sceneCount = resolveTargetSceneCount({ targetSeconds, formatId: format?.id || null });
+  const styleDesc = STYLE_DIRECTIVES[effectiveStyle] || STYLE_DIRECTIVES.ugc_realista;
+  const playbook = getConceptPlaybook(effectiveStyle);
+
+  // STAGE 1 — Dedicated Senior LATAM Direct-Response Copywriter + 3 Hook Lab variants
+  const copySysPrompt = buildCopywriterSystemPrompt({
+    styleModule: effectiveStyle,
+    formatId: format?.id || null,
+    targetSeconds,
+    referenceBlueprint,
+  });
+  const copyUserPrompt = [
+    `Brief del cliente: ${cleanBrief.slice(0, 2200)}`,
+    `Estilo visual destino: ${effectiveStyle}`,
+    format ? `Formato E-commerce: ${format.name} (${format.scriptFramework})` : '',
+    `Escribe exactamente ${sceneCount} cortes ágiles para ~${targetSeconds} segundos + 3 variantes de hook en hookVariants. Devuelve SOLO JSON válido.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const stage1 = await callLlmJsonProviders(env, {
+    sysPrompt: copySysPrompt,
+    userPrompt: copyUserPrompt,
+    temperature: 0.72,
+    maxTokens: 4500,
+    fetchImpl,
+    diagnostics,
+  });
+  if (!stage1?.parsed) return null;
+
+  const parsed1 = stage1.parsed;
+  let rawBeats = Array.isArray(parsed1.beats) && parsed1.beats.length >= 2
+    ? parsed1.beats
+    : Array.isArray(parsed1.scenes) && parsed1.scenes.length >= 2
+      ? parsed1.scenes
+      : [];
+  if (rawBeats.length < 2) {
+    if (Array.isArray(diagnostics)) diagnostics.push({ provider: stage1.provider, status: 200, err: `beats_${rawBeats.length}` });
+    return null;
+  }
+
+  let hookBanner = String(parsed1?.hookBanner || playbook?.defaultHookBanner || format?.name || 'MIRA ESTO ANTES DE COMPRAR')
+    .toUpperCase()
+    .slice(0, 42);
+  let angleSummary = String(parsed1?.angleSummary || '').trim().slice(0, 220);
+  let hookVariants = normalizeHookVariants(parsed1?.hookVariants, rawBeats[0]?.text, hookBanner);
+
+  // Deterministic Quality Gate + optional Stage 1.5 targeted anti-cliché polish pass
+  let normalizedBeats = rawBeats.slice(0, 20).map((b, idx) => ({
+    index: idx + 1,
+    role: String(b?.role || (idx === 0 ? 'hook' : idx === rawBeats.length - 1 ? 'cta' : 'beat')).trim(),
+    text: String(b?.text || '').trim(),
+    visualIdea: String(b?.visualIdea || '').trim(),
+    imagePrompt: String(b?.imagePrompt || '').trim(),
+    motionPrompt: String(b?.motionPrompt || '').trim(),
+    transition: idx === 0 ? 'cut' : b?.transition === 'continue' ? 'continue' : 'cut',
+    isProduct: Boolean(b?.isProduct ?? (idx === rawBeats.length - 1 || idx === Math.floor(rawBeats.length / 2))),
+  })).filter((b) => b.text.length > 0);
+
+  if (normalizedBeats.length < 2) return null;
+
+  let quality = scoreScriptQuality(normalizedBeats, {
+    targetSeconds,
+    formatId: format?.id || null,
+    styleModule: effectiveStyle,
+  });
+
+  if (!quality.passed && quality.issues.some((i) => i.severity === 'high')) {
+    const issueSummary = quality.issues
+      .slice(0, 5)
+      .map((i) => `- ${i.message}`)
+      .join('\n');
+    const polishRes = await callLlmJsonProviders(env, {
+      sysPrompt: copySysPrompt,
+      userPrompt: [
+        `Reescribe SOLO los cortes necesarios de este guion para corregir estos defectos detectados (mantén ${normalizedBeats.length} cortes y el mismo brief):`,
+        issueSummary,
+        `Guion actual JSON: ${JSON.stringify({ hookBanner, beats: normalizedBeats.map(({ role, text, visualIdea, isProduct, transition }) => ({ role, text, visualIdea, isProduct, transition })) })}`,
+        'Devuelve SOLO JSON válido con el mismo esquema.',
+      ].join('\n'),
+      temperature: 0.55,
+      maxTokens: 4000,
+      fetchImpl,
+      diagnostics,
+    });
+    const polishedBeats = Array.isArray(polishRes?.parsed?.beats) ? polishRes.parsed.beats : null;
+    if (polishedBeats && polishedBeats.length >= 2) {
+      const candidate = polishedBeats.slice(0, 20).map((b, idx) => ({
+        index: idx + 1,
+        role: String(b?.role || normalizedBeats[idx]?.role || 'beat').trim(),
+        text: String(b?.text || '').trim(),
+        visualIdea: String(b?.visualIdea || normalizedBeats[idx]?.visualIdea || '').trim(),
+        imagePrompt: String(b?.imagePrompt || '').trim(),
+        motionPrompt: String(b?.motionPrompt || '').trim(),
+        transition: idx === 0 ? 'cut' : b?.transition === 'continue' ? 'continue' : 'cut',
+        isProduct: Boolean(b?.isProduct ?? normalizedBeats[idx]?.isProduct ?? false),
+      })).filter((b) => b.text.length > 0);
+      const candidateQuality = scoreScriptQuality(candidate, {
+        targetSeconds,
+        formatId: format?.id || null,
+        styleModule: effectiveStyle,
+      });
+      if (candidate.length >= 2 && candidateQuality.score >= quality.score) {
+        normalizedBeats = candidate;
+        quality = candidateQuality;
+        if (polishRes.parsed.hookBanner) {
+          hookBanner = String(polishRes.parsed.hookBanner).toUpperCase().slice(0, 42);
+        }
+        if (Array.isArray(polishRes.parsed.hookVariants) && polishRes.parsed.hookVariants.length) {
+          hookVariants = normalizeHookVariants(polishRes.parsed.hookVariants, normalizedBeats[0]?.text, hookBanner);
+        }
+      }
+    }
+  }
+
+  // STAGE 2 — Director of Photography (only when Stage 1 returned spoken beats without full English prompts)
+  const needsStoryboardPass = normalizedBeats.some((b) => b.imagePrompt.length < 32);
+  let visualByIndex = new Map();
+  if (needsStoryboardPass) {
+    const dirSysPrompt = buildStoryboardDirectorPrompt({
+      styleModule: effectiveStyle,
+      formatId: format?.id || null,
+      styleDesc,
+    });
+    const dirUserPrompt = [
+      `Client brief: ${cleanBrief.slice(0, 1200)}`,
+      `Approved Spanish spoken beats (${normalizedBeats.length} cuts — DO NOT alter spoken text, write matching English 9:16 single-frame imagePrompt & motionPrompt for every index 1..${normalizedBeats.length}):`,
+      JSON.stringify(
+        normalizedBeats.map((b) => ({
+          index: b.index,
+          role: b.role,
+          text: b.text,
+          visualIdea: b.visualIdea,
+          isProduct: b.isProduct,
+        })),
+      ),
+    ].join('\n');
+
+    const stage2 = await callLlmJsonProviders(env, {
+      sysPrompt: dirSysPrompt,
+      userPrompt: dirUserPrompt,
+      temperature: 0.45,
+      maxTokens: 4500,
+      fetchImpl,
+      diagnostics,
+    });
+    const dirScenes = Array.isArray(stage2?.parsed?.scenes) ? stage2.parsed.scenes : [];
+    dirScenes.forEach((sc, idx) => {
+      const key = Number(sc?.index) || idx + 1;
+      visualByIndex.set(key, sc);
+    });
+  }
+
+  const defaultMotion =
+    format?.motionDirection ||
+    'Slow smooth steady camera push-in, single fluid 24fps motion, zero flicker, no lipsync, no text.';
+
+  const scenes = normalizedBeats.map((beat, idx) => {
+    const vis = visualByIndex.get(beat.index) || visualByIndex.get(idx + 1) || {};
+    const fallbackPrompt = `${styleDesc} ${beat.visualIdea ? `Scene action: ${beat.visualIdea}.` : ''} ${
+      beat.isProduct ? 'Clearly display the real client product packaging with crisp readable label.' : ''
+    }`.trim();
+    return {
+      id: `s${idx + 1}`,
+      index: idx + 1,
+      role: beat.role,
+      text: beat.text,
+      imagePrompt: String(vis?.imagePrompt || beat.imagePrompt || fallbackPrompt).trim(),
+      motionPrompt: String(vis?.motionPrompt || beat.motionPrompt || defaultMotion).trim(),
+      transition: idx === 0 ? 'cut' : (vis?.transition || beat.transition) === 'continue' ? 'continue' : 'cut',
+      isProduct: Boolean(vis?.isProduct ?? beat.isProduct),
+    };
+  });
+
+  const guardedScenes = enforcePlaybookPromptGuards(scenes, effectiveStyle);
+  let result = {
+    source: 'llm_v2',
+    provider: stage1.provider,
+    adFormatId: format?.id || null,
+    adFormatName: format?.name || null,
+    scriptFramework: format?.scriptFramework || null,
+    styleModule: effectiveStyle,
+    editingStyle: format?.recommendedEditingStyle || null,
+    voiceId: format?.recommendedVoice || null,
+    hookBanner,
+    angleSummary,
+    hookVariants,
+    quality,
+    scenes: guardedScenes,
+  };
+
+  if (hookAngle) {
+    result = applyHookVariant(result, hookAngle);
+  }
+  return result;
+}
+
+/**
+ * Script Lab helper: runs full 2-stage LLM copywriter+storyboard pipeline, and if
+ * external LLM providers are unavailable/depleted, transparently falls back to
+ * the format's structured editable Blueprint Template (never faking LLM output).
+ */
+export async function generateScriptLab(
+  env,
+  {
+    brief,
+    styleModule = null,
+    adFormatId = null,
+    hookAngle = null,
+    referenceBlueprint = null,
+    targetSeconds = 45,
+    fetchImpl = fetch,
+  } = {},
+) {
+  const diagnostics = [];
+  const format = adFormatId ? getAdFormatById(adFormatId) : null;
+  const resolvedStyle = styleModule || format?.recommendedStyleModule || 'ugc_realista';
+
+  const llmResult = await generateScriptWithOpenAI(env, {
+    brief,
+    styleModule: resolvedStyle,
+    adFormatId: format?.id || null,
+    hookAngle,
+    referenceBlueprint,
+    targetSeconds,
+    fetchImpl,
+    diagnostics,
+  });
+  if (llmResult?.scenes?.length >= 2) {
+    return { ...llmResult, diagnostics };
+  }
+
+  let fallback = buildBlueprintTemplateScript({
+    brief,
+    formatId: format?.id || 'ugc_pas_confession',
+    styleModule: resolvedStyle,
+    targetSeconds,
+  });
+  if (hookAngle) {
+    fallback = applyHookVariant(fallback, hookAngle);
+  }
+  return { ...fallback, diagnostics };
 }
 
 function arrayBufferToBase64(buf) {

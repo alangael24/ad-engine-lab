@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Biblioteca de Formatos E-commerce — CreativeRush</title>
+    <meta
+      name="description"
+      content="24 formatos ganadores de anuncios verticales para e-commerce con estructura beat-por-beat, ritmo de corte y hooks listos para producir en 1 clic."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #070709;
+        --panel: #101116;
+        --panel-2: #161821;
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.18);
+        --text: #f5f5f7;
+        --muted: #9b9da8;
+        --accent: #ffffff;
+        --tof: #38bdf8;
+        --mof: #fbbf24;
+        --bof: #34d399;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: inherit; text-decoration: none; }
+      .hdr {
+        position: sticky;
+        top: 0;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 24px;
+        background: rgba(7, 7, 9, 0.85);
+        backdrop-filter: blur(16px);
+        border-bottom: 1px solid var(--border);
+      }
+      .hdr-left, .hdr-right {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        font-weight: 600;
+        font-size: 15px;
+        letter-spacing: -0.01em;
+      }
+      .nav-link {
+        font-size: 13px;
+        color: var(--muted);
+        transition: color 0.15s;
+      }
+      .nav-link:hover, .nav-link.active { color: var(--text); }
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background: #ffffff;
+        color: #09090b;
+        font-weight: 600;
+        font-size: 13px;
+        padding: 9px 16px;
+        border-radius: 999px;
+        border: 0;
+        cursor: pointer;
+        transition: transform 0.15s, opacity 0.15s;
+      }
+      .btn-primary:hover { opacity: 0.92; transform: translateY(-1px); }
+      .wrap {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 40px 24px 80px;
+      }
+      .hero {
+        max-width: 780px;
+        margin-bottom: 28px;
+      }
+      .kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-family: 'Geist Mono', monospace;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #c7cad6;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--border);
+        padding: 5px 11px;
+        border-radius: 999px;
+        margin-bottom: 14px;
+      }
+      .hero h1 {
+        margin: 0 0 10px;
+        font-size: clamp(28px, 4vw, 44px);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+      .hero p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1.6;
+      }
+      .controls {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 16px;
+        margin-bottom: 24px;
+      }
+      .controls-top {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .search {
+        flex: 1 1 260px;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        color: var(--text);
+        padding: 10px 14px;
+        font-size: 14px;
+        font-family: inherit;
+        outline: none;
+      }
+      .search:focus { border-color: var(--border-strong); }
+      .stage-pills, .cat-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .pill {
+        background: transparent;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        font-family: inherit;
+        transition: all 0.15s;
+      }
+      .pill:hover { border-color: var(--border-strong); color: var(--text); }
+      .pill.active {
+        background: #ffffff;
+        color: #09090b;
+        border-color: #ffffff;
+        font-weight: 600;
+      }
+      .meta-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 16px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px;
+        transition: border-color 0.16s, transform 0.16s;
+      }
+      .card:hover {
+        border-color: var(--border-strong);
+        transform: translateY(-2px);
+      }
+      .card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      .badge {
+        font-family: 'Geist Mono', monospace;
+        font-size: 11px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        color: #d4d6e0;
+        background: rgba(255, 255, 255, 0.03);
+      }
+      .badge.tof { color: var(--tof); border-color: rgba(56, 189, 248, 0.3); background: rgba(56, 189, 248, 0.08); }
+      .badge.mof { color: var(--mof); border-color: rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.08); }
+      .badge.bof { color: var(--bof); border-color: rgba(52, 211, 153, 0.3); background: rgba(52, 211, 153, 0.08); }
+      .card h2 {
+        margin: 0 0 6px;
+        font-size: 17px;
+        line-height: 1.25;
+        letter-spacing: -0.015em;
+      }
+      .tagline {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 13.5px;
+        line-height: 1.5;
+      }
+      .hook-box {
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+      }
+      .hook-box small {
+        display: block;
+        font-family: 'Geist Mono', monospace;
+        font-size: 10.5px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+      .hook-box p {
+        margin: 0;
+        font-size: 13px;
+        color: #eceef5;
+        line-height: 1.45;
+      }
+      .blueprint {
+        margin-bottom: 14px;
+      }
+      .blueprint summary {
+        cursor: pointer;
+        font-size: 12.5px;
+        color: #cfd2de;
+        user-select: none;
+        padding: 4px 0;
+      }
+      .beat-list {
+        list-style: none;
+        padding: 8px 0 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .beat-list li {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.4;
+        padding-left: 10px;
+        border-left: 2px solid rgba(255, 255, 255, 0.14);
+      }
+      .beat-list strong { color: #e8eaf2; font-weight: 500; }
+      .card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+      }
+      .specs {
+        font-family: 'Geist Mono', monospace;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .empty {
+        text-align: center;
+        padding: 56px 20px;
+        border: 1px dashed var(--border);
+        border-radius: 16px;
+        color: var(--muted);
+      }
+      @media (max-width: 640px) {
+        .hdr { padding: 12px 14px; }
+        .wrap { padding: 24px 14px 60px; }
+        .grid { grid-template-columns: 1fr; }
+        .nav-hide-sm { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="hdr">
+      <div class="hdr-left">
+        <a class="brand" href="/">
+          <svg width="17" height="17" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="16" height="16" rx="3" stroke="currentColor" stroke-width="1.6" />
+            <path d="M7.2 5.8L12.6 9L7.2 12.2V5.8Z" fill="currentColor" />
+          </svg>
+          <span>CreativeRush</span>
+        </a>
+        <a class="nav-link active" href="/formatos/">Formatos E-com</a>
+        <a class="nav-link nav-hide-sm" href="/estudio/nuevo.html">Estudio</a>
+        <a class="nav-link nav-hide-sm" href="/mcp/">MCP / CLI</a>
+      </div>
+      <div class="hdr-right">
+        <a class="nav-link" href="/planes/">Planes</a>
+        <a class="btn-primary" href="/estudio/nuevo.html">Crear anuncio →</a>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="hero">
+        <span class="kicker">Biblioteca E-commerce · 24 Blueprints Ganadores</span>
+        <h1>Formatos que sí convierten en Meta Ads y TikTok.</h1>
+        <p>
+          Elige una estructura probada con ritmo de corte, arquitectura de guion beat-por-beat y estilo de edición ya
+          calibrados. Toca <strong>Usar formato</strong> para llevar el blueprint directo al estudio y generar tu
+          guion con 3 hooks antes de gastar GPU.
+        </p>
+      </section>
+
+      <section class="controls" aria-label="Filtros de formatos">
+        <div class="controls-top">
+          <input
+            type="search"
+            id="searchInput"
+            class="search"
+            placeholder="Buscar por industria, objetivo o formato (ej. skincare, comparativa, unboxing, retargeting)…"
+          />
+          <div class="stage-pills" id="stagePills">
+            <button type="button" class="pill active" data-stage="ALL">Todo el embudo</button>
+            <button type="button" class="pill" data-stage="TOF">TOF · Tráfico frío</button>
+            <button type="button" class="pill" data-stage="MOF">MOF · Consideración</button>
+            <button type="button" class="pill" data-stage="BOF">BOF · Cierre / Retargeting</button>
+          </div>
+        </div>
+        <div class="cat-pills" id="catPills">
+          <button type="button" class="pill active" data-cat="all">Todas las categorías</button>
+        </div>
+      </section>
+
+      <div class="meta-bar">
+        <span id="countLabel">Cargando formatos…</span>
+        <span>Compatible con Web, MCP y CLI</span>
+      </div>
+
+      <section class="grid" id="formatGrid"></section>
+    </main>
+
+    <script type="module" src="/assets/formatos.js"></script>
+  </body>
+</html>

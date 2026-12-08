@@ -9,6 +9,7 @@ import { own, signed } from './studio.js';
 import { ensureServerlessWorkerHeartbeat, productionAccess, productionError, publicProduction } from './studio-production.js';
 import { secondsBalance } from './video-packages.js';
 import { listPublicStyleModules, resolveStyleDirection } from './style-modules.js';
+import { getAdFormatById } from './ad-formats.js';
 import {
   canStartStoryboardPreview,
   createStoryboardPreviewState,
@@ -92,14 +93,19 @@ export async function postStudioPreview(context) {
       const brief = String(body.brief || '').trim();
       if (!brief) throw Object.assign(new Error('PRODUCTION_INVALID'), { code: 'PRODUCTION_INVALID' });
       const newProjectId = UUID.test(body.projectId || '') ? body.projectId : crypto.randomUUID();
-      const styleDir = resolveStyleDirection({ moduleId: body.styleModule || null });
+      const adFormat = body.adFormatId ? getAdFormatById(body.adFormatId) : null;
+      const requestedStyleModule = body.styleModule || adFormat?.recommendedStyleModule || null;
+      const styleDir = resolveStyleDirection({ moduleId: requestedStyleModule });
+      const editingStyle = String(body.editingStyle || adFormat?.recommendedEditingStyle || '').trim() || null;
       const title = brief.slice(0, 64);
       const initialPreview = {
         version: 1,
         status: 'preparing',
         projectId: newProjectId,
         styleModule: styleDir.module.id,
-        voiceId: String(body.voiceId || styleDir.module.defaultVoiceId),
+        adFormatId: adFormat?.id || null,
+        editingStyle,
+        voiceId: String(body.voiceId || adFormat?.recommendedVoice || styleDir.module.defaultVoiceId),
         aspectRatio: String(body.aspectRatio || '9:16'),
         targetSeconds: Number(body.targetSeconds || 35),
         scenes: [],
@@ -117,6 +123,8 @@ export async function postStudioPreview(context) {
             title,
             brief,
             styleModule: styleDir.module.id,
+            adFormatId: adFormat?.id || null,
+            editingStyle,
             aspectRatio: initialPreview.aspectRatio,
             storyboardPreview: initialPreview,
           },
@@ -125,7 +133,7 @@ export async function postStudioPreview(context) {
         .single();
       if (ins.error) throw ins.error;
 
-      // Generate real Spanish LLM script + product label OCR on Cloudflare if caller did not pass presetScenes
+      // Generate real Spanish LLM script (2-stage Copywriter + Director of Photography) + product label OCR
       let presetScenes = Array.isArray(body.presetScenes) && body.presetScenes.length >= 2 ? body.presetScenes : null;
       let hookBanner = String(body.hookBanner || '').trim();
       let productLabelAnalysis = body.productLabelAnalysis || null;
@@ -140,6 +148,8 @@ export async function postStudioPreview(context) {
           ? generateScriptWithOpenAI(context.env, {
               brief,
               styleModule: styleDir.module.id,
+              adFormatId: adFormat?.id || null,
+              hookAngle: body.hookAngle || null,
               targetSeconds: initialPreview.targetSeconds,
             })
           : Promise.resolve(null),
@@ -164,6 +174,8 @@ export async function postStudioPreview(context) {
         userId: user.id,
         brief,
         styleModule: styleDir.module.id,
+        ...(adFormat ? { adFormatId: adFormat.id } : {}),
+        ...(editingStyle ? { editingStyle } : {}),
         voiceId: initialPreview.voiceId,
         aspectRatio: initialPreview.aspectRatio,
         targetSeconds: initialPreview.targetSeconds,

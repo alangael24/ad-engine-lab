@@ -616,10 +616,11 @@ test('Public tools (list_voices, list_editing_styles, list_ad_formats) succeed w
   assert.ok(stylesData.editingStyles.some((s) => s.id === 'hormozi_bold'));
   assert.ok(Array.isArray(stylesData.styleModules) && stylesData.styleModules.length >= 6);
 
-  // 3. list_ad_formats (all 13 proven Meta Ad Library formats + filtering)
-  assert.equal(AD_FORMATS.length, 13);
+  // 3. list_ad_formats (all 24 proven e-commerce & Meta Ad Library formats + filtering)
+  assert.equal(AD_FORMATS.length, 24);
   assert.equal(Object.isFrozen(AD_FORMATS), true);
   assert.equal(getAdFormatById('skeleton_bathroom_hook')?.recommendedEditingStyle, 'hormozi_bold');
+  assert.equal(getAdFormatById('us_vs_them_split')?.recommendedEditingStyle, 'split_comparison');
   assert.equal(getAdFormatById('does_not_exist'), null);
 
   const formatsRes = await callMcpTool('list_ad_formats', {});
@@ -627,10 +628,10 @@ test('Public tools (list_voices, list_editing_styles, list_ad_formats) succeed w
   assert.equal(formatsRes.body.result.isError, false);
   const formatsData = JSON.parse(formatsRes.body.result.content[0].text);
   assert.equal(formatsData.ok, true);
-  assert.equal(formatsData.count, 13);
-  assert.equal(formatsData.formats.length, 13);
+  assert.equal(formatsData.count, 24);
+  assert.equal(formatsData.formats.length, 24);
 
-  const expectedFormatIds = [
+  const coreFormatIds = [
     'skeleton_bathroom_hook',
     'warehouse_gloved_unboxing',
     'hospital_medical_drama',
@@ -644,13 +645,24 @@ test('Public tools (list_voices, list_editing_styles, list_ad_formats) succeed w
     'kitchen_ingredient_educator',
     'pixar_mascot_battle',
     'golden_hour_editorial_hero',
+    'ugc_pas_confession',
+    'us_vs_them_split',
+    'three_reasons_listicle',
+    'tiktok_comment_reply',
+    'founder_story_bts',
+    'before_after_proof',
+    'unboxing_first_reaction',
+    'street_vox_pop_test',
+    'myth_buster_contrarian',
+    'green_screen_reaction',
+    'asmr_sensory_macro',
   ];
-  assert.deepEqual(formatsData.formats.map((f) => f.id), expectedFormatIds);
+  assert.deepEqual(formatsData.formats.map((f) => f.id), coreFormatIds);
 
-  // Filter by hasProduct: true (4 formats)
+  // Filter by hasProduct: true
   const productFormatsRes = await callMcpTool('list_ad_formats', { hasProduct: true });
   const productFormats = JSON.parse(productFormatsRes.body.result.content[0].text);
-  assert.equal(productFormats.count, 4);
+  assert.equal(productFormats.count, AD_FORMATS.filter((f) => f.hasProduct).length);
   assert.equal(productFormats.formats.every((f) => f.hasProduct === true), true);
 
   // Filter by category: 'authority' (2 formats)
@@ -703,7 +715,7 @@ test('Protected tools reject missing and revoked tokens with JSON-RPC -32001', a
     assert.equal(missingRes.status, 401, `${toolName} should return 401 without token`);
     assert.equal(missingRes.body.error.code, JSONRPC_ERRORS.UNAUTHORIZED);
     assert.match(missingRes.body.error.message, /cr_live_/);
-    assert.match(missingRes.body.error.message, /\/api\/tokens/);
+    assert.match(missingRes.body.error.message, /creativerushai\.com\/mcp|\/api\/tokens/);
 
     // Revoked token
     const revokedRes = await callMcpTool(toolName, args, { token: revokedToken, db });

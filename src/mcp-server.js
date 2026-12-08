@@ -679,6 +679,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     const llmScript = await generateScriptWithOpenAI(env, {
       brief,
       styleModule: styleDir.module.id,
+      adFormatId,
       targetSeconds,
       fetchImpl,
       diagnostics: scriptDiagnostics,

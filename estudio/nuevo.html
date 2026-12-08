@@ -29,6 +29,7 @@
       </div>
 
       <div class="cr-hdr-right">
+        <a class="cr-exit" href="/formatos/">Formatos E-com</a>
         <span class="cr-quota" id="quotaDisplay">Tu saldo</span>
         <a class="cr-exit" href="/planes/">Planes</a>
       </div>
@@ -62,6 +63,14 @@
                 <input type="file" id="refVideoFile" accept="video/mp4,video/quicktime,video/webm" hidden />
                 <span>＋ Copiar video</span>
               </label>
+
+              <a class="cr-tbtn" href="/formatos/" title="Explorar 24 formatos ganadores de e-commerce">
+                <span>📐 Formatos</span>
+              </a>
+
+              <button type="button" class="cr-tbtn" id="btnScriptLab">
+                <span>✨ Guion + 3 hooks</span>
+              </button>
 
               <div class="cr-pop-wrap">
                 <button type="button" class="cr-tbtn" id="btnSettingsPop">
@@ -114,6 +123,48 @@
         <p class="cr-subnote">
           Puedes describir <strong>cualquier estilo visual</strong> o pegar un guion de hasta 3 min · Vista previa con voz <strong>gratis</strong> antes de gastar tu plan.
         </p>
+
+        <!-- Optional Inline Script Lab & Hook Lab Panel (0 GPU cost before preview) -->
+        <section
+          id="scriptLabPanel"
+          hidden
+          style="
+            margin: 18px auto 0;
+            max-width: 780px;
+            background: rgba(16, 17, 22, 0.94);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 16px;
+            padding: 16px 18px;
+            text-align: left;
+          "
+        >
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:14px;color:#fff;">✨ Laboratorio de Guion + 3 Hooks</strong>
+              <span
+                id="scriptQualityBadge"
+                style="font-family:'Geist Mono',monospace;font-size:11px;padding:3px 8px;border-radius:999px;background:rgba(52,211,153,0.12);color:#34d399;border:1px solid rgba(52,211,153,0.3);"
+              >Calidad —</span>
+              <span id="scriptSourceBadge" style="font-family:'Geist Mono',monospace;font-size:11px;color:#9b9da8;"></span>
+            </div>
+            <button
+              type="button"
+              id="btnCloseScriptLab"
+              style="background:transparent;border:0;color:#9b9da8;cursor:pointer;font-size:13px;"
+            >Quitar guion ×</button>
+          </div>
+
+          <div id="hookVariantRow" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:12px;"></div>
+
+          <div id="scriptBeatsList" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto;padding-right:2px;"></div>
+
+          <div id="scriptIssuesBox" hidden style="margin-top:10px;font-size:12px;color:#fbbf24;line-height:1.45;"></div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <span style="font-size:12px;color:#9b9da8;">Edita cualquier corte antes de generar imágenes. Este guion exacto se usará en tu preview.</span>
+            <button type="button" class="cr-tbtn" id="btnRegenScriptLab">↻ Regenerar guion</button>
+          </div>
+        </section>
       </section>
 
       <!-- BOTTOM OPEN SHOWCASE STRIP (No forced selection, horizontal scroll + fade) -->
