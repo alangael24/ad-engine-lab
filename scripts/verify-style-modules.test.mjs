@@ -67,7 +67,7 @@ test('concept playbooks enforce Skeleton, Zack D, Claymation, and Crochet prompt
   );
   assert.doesNotMatch(zack[0].imagePrompt, /\bstage\b/i);
   assert.doesNotMatch(zack[0].motionPrompt, /\bstage\b/i);
-  assert.match(zack[0].imagePrompt, /infinite seamless/i);
+  assert.match(zack[0].imagePrompt, /zero platform edge/i);
 
   const clay = enforcePlaybookPromptGuards(
     [{ id: 's1', text: 'Cansado', imagePrompt: 'Tired office worker at desk', motionPrompt: 'Choppy stop-motion head shake with flicker' }],

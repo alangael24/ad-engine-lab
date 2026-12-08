@@ -15,7 +15,7 @@ export const SKELETON_CHARACTER_BIBLE =
   'A full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils set in the eye sockets, giving an emotive, surprised, lovable face. No clothing. Same character in every shot.';
 
 export const ZACK_D_INFINITE_WORLD_RULE =
-  'The environment is an infinite seamless bright-cyan to deep-blue 3D canvas continuing unbroken past every edge of the frame, with the camera inside it. No ceiling, no roof structure, no walls, no platform edge, no visible boundary where the ground ends; every subject rests naturally with one soft contact shadow.';
+  'Semi-realistic Blender/Unreal 3D explainer render with realistic human proportions, tactile skin subsurface scattering, dramatic close wide-angle lens, bright high-key lighting; for studio/analogy beats use a seamless radial sky-blue to soft-white backdrop with zero ceiling, zero walls, and zero platform edge; for mechanism beats use a glossy anatomical macro cross-section cutaway.';
 
 export const CLAYMATION_STYLE_BLOCK =
   'Detailed cinematic claymation scene — hand-sculpted plasticine characters with appealing idealized builds and richly sculpted features, matte clay skin carrying thumb-worked smoothing and fine tool striations, chunky rounded clay hands with softly tapered fingertips and no realistic fingernails, real woven fabric clothing with stitched seams, staged on a physical miniature set photographed with a macro lens at shallow depth of field with warm practical lighting and soft rim light, miniature world continuing beyond every frame edge.';
@@ -53,12 +53,12 @@ export const CONCEPT_PLAYBOOKS = Object.freeze({
     id: 'zack_d_3d',
     name: 'Zack D. Explainer 3D',
     scriptRules: [
-      'FORMATO ZACK D. FILMS EXPLAINER 3D: tono de narrador calmado, factual, directo y ligeramente inexpresivo explicando un hecho o mecanismo sorprendente ("¿Sabías qué pasa dentro de tu cuerpo cuando...?"). CERO tono de comercial exagerado ni gritos de vendedor.',
-      'Cada frase DEBE corresponder a un objeto físico, mecanismo o cambio visible en pantalla. El hook (escena 1) abre SIN mostrar el producto todavía para frenar el scroll con pura curiosidad visual; el producto se revela en el giro explicativo.',
-      'Usa los 4 tipos de plano del formato variando ángulos dinámicos (picado dramático, contrapicado heroico, macro extremo): (1) Podium (sujeto centrado en anillo luminoso), (2) Prop island (2-3 props clave sobre el suelo abierto), (3) Macro cutaway (corte transversal o rayos X mostrando el mecanismo por dentro), (4) Data object (objetos 3D físicos como flechas o moléculas brillantes, NUNCA texto plano).',
-      'Usa color como estado sobre el lienzo azul: rojo = problema/peligro, gris = alternativa vieja rechazada, cian brillante = mecanismo funcionando, verde = respuesta saludable, dorado = resultado ganador. Incluye un personaje estilizado tipo Pixar-cute como ancla de escala junto al producto fotorrealista.',
-      'LEY ESTRICTA DE VOCABULARIO: NUNCA escribas la palabra "stage" en imagePrompt. Describe el entorno como un lienzo infinito azul/cian sin techo, sin paredes y sin bordes de plataforma, con sombra de contacto suave bajo cada objeto.',
-      'En motionPrompt describe 1 movimiento continuo de cámara + 1 acción física concreta (ej. cámara avanza hacia corte macro mientras el brillo cian recorre el interior), 24fps fluido, sin subtítulos generados.',
+      'FORMATO ZACK D. FILMS AUTÉNTICO: narración calmada, factual, directa y curiosa explicando un mecanismo real paso a paso ("Cuando tomas esto...", "Por dentro, tu cuerpo hace..."). CERO tono de vendedor exagerado.',
+      'ESTÉTICA REAL DE ZACK D. FILMS (NO Pixar-cute ni chibi): personajes 3D semi-realistas estilo Blender / Unreal / Character Creator con proporciones humanas reales, piel táctil con poros y subsurface scattering, manos detalladas, expresiones intensas y lente gran angular muy cerca de la acción.',
+      'ALTERNA LOS 3 PLANOS REALES DEL CANAL cada 2-3 segundos (cada frase = su visualización literal): (1) Plano de demostración o analogía cotidiana frente a un degradado radial azul cielo → blanco brillante con luz high-key (ej. comiendo, apretando una botella, comparando un objeto), (2) Corte transversal / macro anatómico 3D húmedo y brillante llenando el frame con partículas/burbujas mostrando exactamente qué pasa por dentro, (3) Escenario 3D contextual realista (cocina, habitación, oficina, exterior) cuando la historia ocurre en un lugar real.',
+      'El hook (escena 1) arranca directo en la acción cotidiana o el síntoma SIN mostrar el producto todavía para frenar el scroll; el producto real entra con precisión fotográfica en el giro explicativo.',
+      'LEY ESTRICTA DE VOCABULARIO (comprobada en Nano Banana): NUNCA escribas la palabra "stage" en imagePrompt (genera tarimas con reflectores). En planos de estudio describe "seamless radial sky-blue to soft-white backdrop, zero ceiling, zero walls, zero platform edge".',
+      'En motionPrompt describe 1 movimiento de cámara limpio y cercano + 1 acción física/mecánica concreta (burbujas avanzando por el corte transversal, mano apretando el objeto), 24fps fluido, sin texto ni subtítulos generados.',
     ].join('\n'),
     worldBible: ZACK_D_INFINITE_WORLD_RULE,
     defaultHookBanner: 'LO QUE PASA POR DENTRO',
@@ -144,10 +144,10 @@ export function enforcePlaybookPromptGuards(scenes, styleModule) {
       }
       if (!/9:16/i.test(img)) img = `9:16 vertical cinematic 3D animated render. ${img}`;
     } else if (mod === 'zack_d_3d') {
-      // Vocabulary law: "stage" must never enter image/video prompts
-      img = img.replace(/\bstage\b/gi, 'open canvas');
-      mot = mot.replace(/\bstage\b/gi, 'open canvas');
-      if (!/unbroken past every edge/i.test(img)) {
+      // Vocabulary law (proven on Nano Banana): "stage" triggers TV platform + spotlights
+      img = img.replace(/\bstage\b/gi, 'seamless sky-blue backdrop');
+      mot = mot.replace(/\bstage\b/gi, 'seamless sky-blue backdrop');
+      if (!/zero platform edge|cross-section cutaway/i.test(img)) {
         img = `${img} ${ZACK_D_INFINITE_WORLD_RULE}`.trim();
       }
     } else if (mod === 'claymation') {

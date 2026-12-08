@@ -108,16 +108,16 @@ export const STYLE_MODULES = Object.freeze({
   zack_d_3d: Object.freeze({
     id: 'zack_d_3d',
     name: 'Zack D. Explainer 3D',
-    tagline: 'Explicación 3D hiper-viral sobre lienzo azul infinito mostrando el mecanismo por dentro.',
+    tagline: '3D semi-realista estilo Blender con cortes anatómicos macro, analogías en fondo azul cielo y narración factual.',
     idealFor: 'Salud, suplementos, ciencia de producto, curiosidades y demos con autoridad',
     defaultVoiceId: 'latam_especialista_mx',
     requiresReference: false,
     imageStyleRule:
-      'Pixar-cute 3D medical/explainer render inside an infinite seamless bright-cyan to deep-blue canvas continuing unbroken past every frame edge (no ceiling, no walls, no platform edge), soft contact shadow, color-coded state glow (red problem, cyan mechanism, gold win), macro cutaways and physical 3D data objects, photo-accurate product reveal.',
+      'Semi-realistic Blender/Unreal 3D explainer render with realistic human proportions (NOT chibi/Pixar-cute), tactile skin subsurface scattering, close wide-angle lens, alternating bright high-key radial sky-blue-to-white analogy shots, glossy anatomical macro cross-section cutaways, and contextual 3D scenes; photo-accurate product reveal; zero platform edge.',
     motionSafetyRule:
-      'Smooth continuous 24fps 3D explainer camera journey, one concrete physical mechanism action per shot, steady lighting, zero flicker, no captions.',
+      'Smooth continuous 24fps 3D explainer camera move, one concrete physical/internal mechanism action per shot, steady lighting, zero flicker, no captions.',
     continuityRule:
-      'Keep the same infinite blue canvas and scale-anchor character across every beat.',
+      'Keep the same semi-realistic 3D Blender rendering look and lighting continuity across exterior, analogy, and anatomical cutaway shots.',
     bannedMotionTokens: ['stop-motion', 'flicker', 'strobe'],
     recommendedResolution: { product: '720p', story: '480p_upscale' },
     defaultTransitionMix: 'mechanism_continue_blocks',
