@@ -112,12 +112,12 @@ export async function generateScriptWithOpenAI(
 
   const providers = [];
   if (geminiKey) {
-    const geminiModel = String(env?.GEMINI_SCRIPT_MODEL || 'gemini-2.5-flash').trim();
+    const geminiModel = String(env?.GEMINI_SCRIPT_MODEL || 'gemini-4-neon').trim();
     providers.push({
-      name: 'gemini_flash',
+      name: 'gemini_4_neon',
       isGemini: true,
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      timeoutMs: 22000,
+      timeoutMs: 35000,
       headers: { 'content-type': 'application/json' },
       body: {
         systemInstruction: { parts: [{ text: sysPrompt }] },
@@ -125,7 +125,7 @@ export async function generateScriptWithOpenAI(
         generationConfig: {
           responseMimeType: 'application/json',
           temperature: 0.7,
-          maxOutputTokens: 3200,
+          maxOutputTokens: 8192,
         },
       },
     });
@@ -252,7 +252,10 @@ export async function generateScriptWithOpenAI(
         const data = await res.json();
         if (prov.isGemini) {
           const parts = data?.candidates?.[0]?.content?.parts || [];
-          content = parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('');
+          content = parts
+            .filter((p) => !p?.thought && typeof p?.text === 'string')
+            .map((p) => p.text)
+            .join('');
         } else {
           content = data?.choices?.[0]?.message?.content || data?.output_text || '';
           if (!content && Array.isArray(data?.output)) {
@@ -365,7 +368,7 @@ export async function analyzeProductLabelWithOpenAI(
       if (imgRes.ok) {
         const mimeType = String(imgRes.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim();
         const b64 = arrayBufferToBase64(await imgRes.arrayBuffer());
-        const geminiModel = String(env?.GEMINI_VISION_MODEL || 'gemini-2.5-flash').trim();
+        const geminiModel = String(env?.GEMINI_VISION_MODEL || 'gemini-4-neon').trim();
         const res = await fetchImpl(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
           {
@@ -381,15 +384,16 @@ export async function analyzeProductLabelWithOpenAI(
                   ],
                 },
               ],
-              generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 350 },
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 1024 },
             }),
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(20000),
           },
         );
         if (res.ok) {
           const data = await res.json();
           const content = (data?.candidates?.[0]?.content?.parts || [])
-            .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+            .filter((p) => !p?.thought && typeof p?.text === 'string')
+            .map((p) => p.text)
             .join('');
           if (content) return parseLabelOcrJson(content);
         }

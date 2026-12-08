@@ -161,7 +161,7 @@ Reglas:
 - Al menos 2 escenas (ej. revelación y cierre final) deben tener "isProduct": true mostrando el producto limpio.
 - Usa "transition": "continue" máximo en 1-2 escenas cuando sea una misma toma continua; el resto "cut".
 """
-        model = os.environ.get("GEMINI_SCRIPT_MODEL", "gemini-2.5-flash")
+        model = os.environ.get("GEMINI_SCRIPT_MODEL", "gemini-4-neon")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(gemini_key)}"
         try:
             res = _http_json(
@@ -169,11 +169,20 @@ Reglas:
                 method="POST",
                 body={
                     "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7},
+                    "generationConfig": {
+                        "responseMimeType": "application/json",
+                        "temperature": 0.7,
+                        "maxOutputTokens": 8192,
+                    },
                 },
                 timeout=45,
             )
-            txt = res["candidates"][0]["content"]["parts"][0]["text"]
+            parts = res["candidates"][0]["content"].get("parts") or []
+            txt = "".join(
+                p.get("text", "")
+                for p in parts
+                if not p.get("thought") and isinstance(p.get("text"), str)
+            )
             parsed = json.loads(txt)
             scenes = parsed.get("scenes") or []
             if len(scenes) >= 4:

@@ -55,7 +55,7 @@ NANO_BANANA_CASCADE_MODELS: tuple[str, ...] = (
     NANO_BANANA_2K_MODEL,
     NANO_BANANA_1K_MODEL,
 )
-DEFAULT_GEMINI_VISION_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_VISION_MODEL = "gemini-4-neon"
 
 _PAIN_SENSITIVE_RE = re.compile(
     r"\b(pain|stress|stressed|fatigue|fatigued|exhausted|burnout|headache|migraine|anxiety|anxious|"
