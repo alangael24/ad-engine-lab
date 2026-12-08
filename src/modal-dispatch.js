@@ -1,0 +1,231 @@
+/**
+ * CreativeRush AI — Shared Modal Serverless Dispatcher & LLM Script/OCR Helper.
+ *
+ * Centralizes Modal Proxy Auth headers (`Modal-Key` + `Modal-Secret`, with
+ * automatic parsing of legacy `wk-....ws-...` combined `MODAL_WORKER_SECRET`),
+ * reliable non-silent dispatch to `MODAL_ORCHESTRATOR_URL`, and optional
+ * Cloudflare-side OpenAI script + product-label OCR generation when Modal's
+ * worker secret does not carry a Gemini key.
+ */
+
+const STYLE_DIRECTIVES = {
+  ugc_realista: 'Authentic Latin American handheld 9:16 TikTok UGC filmed on iPhone in warm natural daylight, relatable creator speaking naturally, clean real product packaging.',
+  pixar_3d: 'High-budget Pixar 3D animated film still, expressive big-eyed 3D character, warm cinematic subsurface lighting, crisp real product packaging when shown.',
+  claymation: 'Handcrafted matte-to-satin plasticine claymation miniature diorama, warm studio cast shadows, expressive clay character, crisp real product silhouette.',
+  skeleton_3d: 'Semi-realistic 3D medical CGI anatomical skeleton with glossy ivory bones and glowing crimson internal circulation on dark studio backdrop, crisp real product hero.',
+  lego_3d: 'Crisp 3D CGI LEGO minifigure and glossy ABS brick environment in warm daylight, expressive minifigure face, crisp real product packaging.',
+  producto_pro: 'High-end commercial macro tabletop product photography, softbox rim highlights, rich tactile textures, 100% crisp packaging typography.',
+  reference_faithful: 'Cinematic 9:16 social video matching the reference pacing and lighting, clean real product packaging.',
+};
+
+export function resolveModalProxyCredentials(env = {}) {
+  let key = String(env?.MODAL_PROXY_KEY || '').trim();
+  let secret = String(env?.MODAL_PROXY_SECRET || '').trim();
+  const combined = String(env?.MODAL_WORKER_SECRET || '').trim();
+  if ((!key || !secret) && combined.startsWith('wk-') && combined.includes('.ws-')) {
+    const idx = combined.indexOf('.ws-');
+    key = key || combined.slice(0, idx);
+    secret = secret || combined.slice(idx + 1);
+  }
+  return { key, secret, combined };
+}
+
+export function modalDispatchHeaders(env = {}) {
+  const headers = { 'content-type': 'application/json' };
+  const { key, secret, combined } = resolveModalProxyCredentials(env);
+  if (key && secret) {
+    headers['Modal-Key'] = key;
+    headers['Modal-Secret'] = secret;
+  }
+  if (combined) {
+    headers.authorization = `Bearer ${combined}`;
+  }
+  return headers;
+}
+
+export async function dispatchModalOrchestrator(env, payload, { fetchImpl = fetch, timeoutMs = 30000 } = {}) {
+  const endpoint = String(env?.MODAL_ORCHESTRATOR_URL || '').trim();
+  if (!endpoint.startsWith('https://')) {
+    return { dispatched: false, queued: false, reason: 'modal_not_configured', callId: null };
+  }
+
+  try {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: modalDispatchHeaders(env),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const data = await res.json().catch(() => ({ ok: res.ok }));
+    const ok = Boolean(res.ok && data?.ok !== false);
+    return {
+      dispatched: ok,
+      queued: Boolean(data?.queued ?? ok),
+      callId: data?.callId || data?.call_id || null,
+      status: res.status,
+      ...(ok ? {} : { reason: data?.error || `http_${res.status}` }),
+    };
+  } catch (err) {
+    return {
+      dispatched: false,
+      queued: false,
+      reason: err?.name === 'TimeoutError' ? 'modal_timeout' : 'modal_dispatch_failed',
+      callId: null,
+    };
+  }
+}
+
+function stripJsonFences(raw) {
+  const s = String(raw || '').trim();
+  if (!s.startsWith('```')) return s;
+  return s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+}
+
+export async function generateScriptWithOpenAI(
+  env,
+  { brief, styleModule = 'ugc_realista', targetSeconds = 35, fetchImpl = fetch } = {},
+) {
+  const openaiKey = String(env?.OPENAI_API_KEY || '').trim();
+  const zenKey = String(env?.OPENCODE_API_KEY || env?.REFERENCE_FLASH_KEY || '').trim();
+  const cleanBrief = String(brief || '').trim();
+  if ((!openaiKey && !zenKey) || !cleanBrief) return null;
+
+  const sceneCount = Math.max(2, Math.min(12, Math.round(Number(targetSeconds || 35) / 5.5)));
+  const styleDesc = STYLE_DIRECTIVES[styleModule] || STYLE_DIRECTIVES.ugc_realista;
+  const sysPrompt =
+    'Eres director creativo senior de Meta Ads y TikTok Ads en México/LATAM. ' +
+    'Devuelve SOLO JSON válido (sin markdown) con esta estructura exacta: ' +
+    '{"hookBanner":"TEXTO CORTO MAYUSCULAS MAX 38 CHARS","scenes":[{"text":"locución natural en español mexicano/LATAM de 10-16 palabras","imagePrompt":"detailed English photorealistic 9:16 visual prompt, strictly zero text overlays, zero captions, zero watermarks","motionPrompt":"slow smooth steady 24fps camera motion, zero flicker, no lipsync, no text","transition":"cut","isProduct":false}]}. ' +
+    'Reglas: español latino natural sin traducciones robóticas, estructura Hook->Problema->Solución->Beneficio->CTA, marca isProduct=true en las escenas donde aparece el producto real (mínimo 1 escena incluyendo la final).';
+
+  const providers = [];
+  if (openaiKey) {
+    providers.push({
+      url: 'https://api.openai.com/v1/chat/completions',
+      headers: { authorization: `Bearer ${openaiKey}`, 'content-type': 'application/json' },
+      body: {
+        model: String(env?.OPENAI_SCRIPT_MODEL || 'gpt-4o-mini'),
+        temperature: 0.7,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16.` },
+        ],
+      },
+    });
+  }
+  if (zenKey) {
+    providers.push({
+      url: 'https://opencode.ai/zen/go/v1/chat/completions',
+      headers: { authorization: `Bearer ${zenKey}`, 'content-type': 'application/json' },
+      body: {
+        model: String(env?.ZEN_SCRIPT_MODEL || 'deepseek-v4-flash-vision-exp'),
+        temperature: 0.7,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16.` },
+        ],
+      },
+    });
+  }
+
+  for (const prov of providers) {
+    try {
+      const res = await fetchImpl(prov.url, {
+        method: 'POST',
+        headers: prov.headers,
+        body: JSON.stringify(prov.body),
+        signal: AbortSignal.timeout(22000),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content) continue;
+      const cleaned = stripJsonFences(content);
+      const startIdx = cleaned.indexOf('{');
+      const endIdx = cleaned.lastIndexOf('}');
+      if (startIdx < 0 || endIdx <= startIdx) continue;
+      const parsed = JSON.parse(cleaned.slice(startIdx, endIdx + 1));
+      const rawScenes = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
+      if (rawScenes.length < 2) continue;
+
+      const scenes = rawScenes.slice(0, 12).map((sc, idx) => ({
+        id: `s${idx + 1}`,
+        index: idx + 1,
+        text: String(sc?.text || '').trim(),
+        imagePrompt: String(sc?.imagePrompt || `9:16 ${styleDesc}`).trim(),
+        motionPrompt: String(
+          sc?.motionPrompt || 'Slow smooth steady camera push-in, single fluid 24fps motion, zero flicker, no lipsync, no text.',
+        ).trim(),
+        transition: idx === 0 ? 'cut' : sc?.transition === 'continue' ? 'continue' : 'cut',
+        isProduct: Boolean(sc?.isProduct ?? (idx === rawScenes.length - 1 || idx === Math.floor(rawScenes.length / 2))),
+      })).filter((sc) => sc.text.length > 0);
+
+      if (scenes.length < 2) continue;
+      return {
+        hookBanner: String(parsed?.hookBanner || 'MIRA ESTO ANTES DE COMPRAR').toUpperCase().slice(0, 42),
+        scenes,
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export async function analyzeProductLabelWithOpenAI(
+  env,
+  { productSignedUrl, productHint = '', fetchImpl = fetch } = {},
+) {
+  const apiKey = String(env?.OPENAI_API_KEY || '').trim();
+  if (!apiKey || !productSignedUrl) return null;
+
+  try {
+    const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: String(env?.OPENAI_VISION_MODEL || 'gpt-4o-mini'),
+        temperature: 0.1,
+        max_tokens: 300,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text:
+                  `Inspect this product packaging photo (hint: ${String(productHint).slice(0, 140)}). ` +
+                  'Return ONLY JSON: {"label_density":"none|minimal|dense","ocr_lines":["exact visible text lines in order"],"prompt_injection":"short English description of exact packaging shape, colors, brand name and visible label text to preserve verbatim"}.',
+              },
+              {
+                type: 'image_url',
+                image_url: { url: productSignedUrl, detail: 'low' },
+              },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) return null;
+    const parsed = JSON.parse(stripJsonFences(content));
+    const density = ['none', 'minimal', 'dense'].includes(parsed?.label_density) ? parsed.label_density : 'minimal';
+    const ocrLines = Array.isArray(parsed?.ocr_lines) ? parsed.ocr_lines.map((l) => String(l).trim()).filter(Boolean).slice(0, 12) : [];
+    const promptInjection = String(parsed?.prompt_injection || '').trim().slice(0, 450);
+    return {
+      label_density: density,
+      ocr_lines: ocrLines,
+      prompt_injection: promptInjection,
+    };
+  } catch {
+    return null;
+  }
+}

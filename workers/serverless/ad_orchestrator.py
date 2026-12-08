@@ -210,7 +210,7 @@ Reglas:
                 "id": f"s{i+1}",
                 "index": i + 1,
                 "text": txt,
-                "imagePrompt": f"9:16 vertical {style_desc}, scene {i+1} illustrating {topic}, cinematic lighting, strictly zero text overlays, zero captions, zero watermarks.",
+                "imagePrompt": f"9:16 vertical {style_desc}, clean cinematic lifestyle frame {i+1}, natural daylight, authentic human expression, strictly zero text overlays, zero captions, zero logos, zero TikTok UI, zero watermarks.",
                 "motionPrompt": "Slow smooth steady 24fps camera push-in, single steady motion, zero vertical bobbing, zero flicker, no lipsync, no text overlays.",
                 "transition": "cut",
                 "isProduct": i in (3, len(fallback_texts) - 1),
@@ -520,6 +520,30 @@ def run_prepare_preview(payload: dict[str, Any], *, tts_fn, qwen_image_fn, h3_im
 
     project_id = str(payload["projectId"])
     user_id = str(payload["userId"])
+    try:
+        return _run_prepare_preview_inner(
+            db, payload, gemini_key=gemini_key,
+            tts_fn=tts_fn, qwen_image_fn=qwen_image_fn,
+            h3_image_fn=h3_image_fn, h3_image_batch_fn=h3_image_batch_fn,
+        )
+    except Exception as exc:
+        try:
+            proj = db.select_one("studio_projects", {"id": project_id, "user_id": user_id})
+            if proj:
+                data = dict(proj.get("data") or {})
+                prev = dict(data.get("storyboardPreview") or {})
+                prev["status"] = "failed"
+                prev["error"] = f"{type(exc).__name__}: {str(exc)[:240]}"
+                data["storyboardPreview"] = prev
+                db.update("studio_projects", {"id": project_id, "user_id": user_id}, {"data": data, "revision": int(proj.get("revision") or 1) + 1})
+        except Exception:
+            pass
+        raise
+
+
+def _run_prepare_preview_inner(db: SupabaseAdmin, payload: dict[str, Any], *, gemini_key: str, tts_fn, qwen_image_fn, h3_image_fn=None, h3_image_batch_fn=None) -> dict[str, Any]:
+    project_id = str(payload["projectId"])
+    user_id = str(payload["userId"])
     brief = str(payload.get("brief") or "").strip()
     style_module = str(payload.get("styleModule") or "ugc_realista").strip()
     voice_id = str(payload.get("voiceId") or "latam_ugc_chica_mx").strip()
@@ -663,7 +687,7 @@ def run_prepare_preview(payload: dict[str, Any], *, tts_fn, qwen_image_fn, h3_im
             base_p = str(sc.get("imagePrompt") or "")
             if sc.get("isProduct") and product_b64:
                 if _has_smart_router and ocr_injection:
-                    return inject_ocr_prompt(base_p, prompt_injection=ocr_injection)
+                    return inject_ocr_prompt(base_p, ocr_prompt_injection=ocr_injection)
                 return f"Preserve the exact product packaging, logo, colors, and crisp legible label typography from the reference image. {base_p}"
             return base_p
 
@@ -778,8 +802,16 @@ def run_prepare_preview(payload: dict[str, Any], *, tts_fn, qwen_image_fn, h3_im
             "approvedAt": None,
         }
         data["styleModule"] = style_module
+        data["scriptDraft"] = " ".join(str(s.get("text") or "").strip() for s in scenes if s.get("text")).strip()[:2950] or brief[:2950]
         data["storyboardPreview"] = preview
-        db.update("studio_projects", {"id": project_id, "user_id": user_id}, {"data": data, "revision": int(proj.get("revision") or 1) + 1})
+        brand_snap = dict(proj.get("brand_snapshot") or {})
+        if not brand_snap.get("productAssetId"):
+            brand_snap["productAssetId"] = product_asset_path or "storyboard-approved"
+        db.update(
+            "studio_projects",
+            {"id": project_id, "user_id": user_id},
+            {"brand_snapshot": brand_snap, "data": data, "revision": int(proj.get("revision") or 1) + 1},
+        )
 
     return {"ok": True, "projectId": project_id, "sceneCount": len(scenes), "totalDuration": round(cursor, 2)}
 

@@ -22,6 +22,11 @@ import {
 } from './ad-formats.js';
 import { authenticateBearer } from './api-tokens.js';
 import { UUID, readBounded, rpc } from './generations.js';
+import {
+  analyzeProductLabelWithOpenAI,
+  dispatchModalOrchestrator,
+  generateScriptWithOpenAI,
+} from './modal-dispatch.js';
 import { approveStoryboardForAnimation, canStartStoryboardPreview } from './still-approval-gate.js';
 import { own } from './studio.js';
 import {
@@ -146,46 +151,8 @@ function toolResultEnvelope(payload, isError = false) {
   };
 }
 
-function modalDispatchHeaders(env = {}) {
-  const headers = { 'content-type': 'application/json' };
-  if (env.MODAL_WORKER_SECRET) {
-    headers.authorization = `Bearer ${env.MODAL_WORKER_SECRET}`;
-  }
-  if (env.MODAL_PROXY_KEY && env.MODAL_PROXY_SECRET) {
-    headers['Modal-Key'] = env.MODAL_PROXY_KEY;
-    headers['Modal-Secret'] = env.MODAL_PROXY_SECRET;
-  }
-  return headers;
-}
-
 async function dispatchModalWorker(env, payload, fetchImpl = fetch) {
-  const endpoint = String(env?.MODAL_ORCHESTRATOR_URL || '').trim();
-  if (!endpoint.startsWith('https://')) {
-    return { dispatched: false, reason: 'modal_not_configured', callId: null };
-  }
-
-  try {
-    const res = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: modalDispatchHeaders(env),
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(30000),
-    });
-    const data = await res.json().catch(() => ({ ok: res.ok }));
-    const ok = Boolean(res.ok && data?.ok !== false);
-    return {
-      dispatched: ok,
-      queued: Boolean(data?.queued ?? ok),
-      callId: data?.callId || data?.call_id || null,
-      ...(ok ? {} : { reason: data?.error || `http_${res.status}` }),
-    };
-  } catch (err) {
-    return {
-      dispatched: false,
-      reason: err?.name === 'TimeoutError' ? 'modal_timeout' : 'modal_dispatch_failed',
-      callId: null,
-    };
-  }
+  return dispatchModalOrchestrator(env, payload, { fetchImpl });
 }
 
 async function createSignedMediaUrl(db, path, { expiresIn = SIGNED_DOWNLOAD_TTL_SECONDS, download = false } = {}) {
@@ -694,6 +661,38 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
 
   if (ins.error) throw ins.error;
 
+  let resolvedPresetScenes = presetScenes;
+  let resolvedHookBanner = hookBanner;
+  let productLabelAnalysis = null;
+  if (!resolvedPresetScenes && env?.OPENAI_API_KEY) {
+    const llmScript = await generateScriptWithOpenAI(env, {
+      brief,
+      styleModule: styleDir.module.id,
+      targetSeconds,
+      fetchImpl,
+    });
+    if (llmScript?.scenes?.length >= 2) {
+      resolvedPresetScenes = llmScript.scenes;
+      if (!resolvedHookBanner && llmScript.hookBanner) {
+        resolvedHookBanner = llmScript.hookBanner;
+      }
+    }
+  }
+  if (productAssetPath && env?.OPENAI_API_KEY) {
+    try {
+      const signedProd = await db.storage
+        .from('generation-references')
+        .createSignedUrl(productAssetPath, 900);
+      if (signedProd?.data?.signedUrl) {
+        productLabelAnalysis = await analyzeProductLabelWithOpenAI(env, {
+          productSignedUrl: signedProd.data.signedUrl,
+          productHint: brief,
+          fetchImpl,
+        });
+      }
+    } catch {}
+  }
+
   const modalPayload = {
     action: 'prepare_preview',
     projectId,
@@ -705,12 +704,20 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     voiceId,
     aspectRatio,
     targetSeconds,
-    ...(hookBanner ? { hookBanner } : {}),
-    ...(presetScenes ? { presetScenes } : {}),
+    ...(resolvedHookBanner ? { hookBanner: resolvedHookBanner } : {}),
+    ...(resolvedPresetScenes ? { presetScenes: resolvedPresetScenes } : {}),
+    ...(productLabelAnalysis ? { productLabelAnalysis } : {}),
     productAssetPath,
   };
 
   const dispatch = await dispatchModalWorker(env, modalPayload, fetchImpl);
+  if (!dispatch.dispatched) {
+    throw new McpToolError(
+      'PRODUCTION_OFFLINE',
+      `No pudimos despachar el preview al worker GPU (${dispatch.reason || 'modal_dispatch_failed'}).`,
+      { projectId, reason: dispatch.reason || 'modal_dispatch_failed' },
+    );
+  }
 
   return {
     ok: true,
@@ -725,7 +732,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     voiceId,
     aspectRatio,
     targetSeconds,
-    usedPresetScenes: Boolean(presetScenes),
+    usedPresetScenes: Boolean(resolvedPresetScenes),
     availableSeconds: seconds.available,
   };
 }
@@ -825,11 +832,28 @@ async function toolRenderAdVideo(args, { auth, env, fetchImpl }) {
     approvedAt: new Date().toISOString(),
   };
 
+  const scriptDraft = String(
+    project.data?.scriptDraft ||
+      nextPreview.scenes.map((sc) => String(sc?.text || '').trim()).filter(Boolean).join(' ') ||
+      project.data?.brief ||
+      'Anuncio CreativeRush',
+  ).trim().slice(0, 2950);
+  const nextBrandSnapshot = {
+    ...(project.brand_snapshot || {}),
+    productAssetId:
+      project.brand_snapshot?.productAssetId ||
+      nextPreview.productAssetPath ||
+      project.data?.productAssetPath ||
+      'storyboard-approved',
+  };
+
   const upd = await db
     .from('studio_projects')
     .update({
+      brand_snapshot: nextBrandSnapshot,
       data: {
         ...project.data,
+        scriptDraft,
         ...(editingStyleId ? { editingStyleId } : {}),
         storyboardPreview: nextPreview,
       },
@@ -882,6 +906,13 @@ async function toolRenderAdVideo(args, { auth, env, fetchImpl }) {
     },
     fetchImpl,
   );
+  if (!dispatch.dispatched) {
+    throw new McpToolError(
+      'PRODUCTION_OFFLINE',
+      `No pudimos despachar el render al worker GPU (${dispatch.reason || 'modal_dispatch_failed'}).`,
+      { projectId: project.id, productionId: production.id, reason: dispatch.reason || 'modal_dispatch_failed' },
+    );
+  }
 
   return {
     ok: true,

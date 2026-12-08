@@ -8,6 +8,8 @@ import { getAuthClient, apiRequest } from './auth-client.js';
   let currentSession = null;
   let selectedVoiceId = 'latam_ugc_chica_mx';
   let productFileObj = null;
+  let refFileObj = null;
+  let selectedTargetSeconds = 60;
 
   const PLACEHOLDERS = [
     'Ej: Comercial cinematográfico de mi producto bajo la lluvia de noche…',
@@ -55,6 +57,8 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       el.innerHTML = `<img src="${productAttachment.img}" alt="" /><span>Producto: <strong>${productAttachment.name}</strong></span><button type="button" aria-label="Quitar producto">×</button>`;
       el.querySelector('button').addEventListener('click', () => {
         productAttachment = null;
+        productFileObj = null;
+        if ($('productFile')) $('productFile').value = '';
         renderChips();
       });
       strip.appendChild(el);
@@ -66,6 +70,9 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       el.innerHTML = `<span>📹 Copiando video: <strong>${refAttachment.name}</strong></span><button type="button" aria-label="Quitar video">×</button>`;
       el.querySelector('button').addEventListener('click', () => {
         refAttachment = null;
+        refFileObj = null;
+        if ($('refVideoFile')) $('refVideoFile').value = '';
+        if ($('railRefFile')) $('railRefFile').value = '';
         renderChips();
       });
       strip.appendChild(el);
@@ -115,6 +122,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
   $('productFile').addEventListener('change', (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
+    productFileObj = f;
     productAttachment = { name: f.name, img: URL.createObjectURL(f) };
     renderChips();
     showToast('Foto de producto adjuntada.');
@@ -123,6 +131,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
   // Reference video upload (toolbar or final rail card)
   function handleRef(file) {
     if (!file) return;
+    refFileObj = file;
     refAttachment = { name: file.name };
     pickedStyle = null;
     document.querySelectorAll('#exampleRail .cr-ex-card').forEach((c) => c.classList.remove('picked'));
@@ -137,7 +146,8 @@ import { getAuthClient, apiRequest } from './auth-client.js';
     const val = $('promptInput').value.trim();
     const words = val ? val.split(/\s+/).length : 0;
     if (words >= 45) {
-      const estSec = Math.min(300, Math.round(words / 2.5));
+      const estSec = Math.min(180, Math.max(15, Math.round(words / 2.5)));
+      selectedTargetSeconds = estSec;
       selectedDurLabel = estSec >= 90 ? `${(estSec / 60).toFixed(1)} min` : `${estSec} seg`;
       refreshSettingsLabel();
     }
@@ -157,11 +167,16 @@ import { getAuthClient, apiRequest } from './auth-client.js';
   document.querySelectorAll('#voiceList .cr-pop-item').forEach((item) => {
     item.addEventListener('click', () => {
       cloneFile = null;
-      selectedVoiceShort = item.dataset.short;
+      selectedVoiceId = item.dataset.voice || 'latam_ugc_chica_mx';
+      selectedVoiceShort = item.dataset.short || 'Sofía';
       $('cloneConsentRow').hidden = true;
       $('cloneAudioLabel').textContent = '🎙 Clonar mi propia voz (10 seg)';
       document.querySelectorAll('#voiceList .cr-pop-item').forEach((b) => b.classList.toggle('active', b === item));
       refreshSettingsLabel();
+      // Instant 5s LATAM voice preview
+      voicePreviewAudio.pause();
+      voicePreviewAudio.src = `/assets/voices/${encodeURIComponent(selectedVoiceId)}.mp3`;
+      voicePreviewAudio.play().catch(() => {});
     });
   });
 
@@ -177,6 +192,8 @@ import { getAuthClient, apiRequest } from './auth-client.js';
 
   document.querySelectorAll('#durPills .cr-dur').forEach((pill) => {
     pill.addEventListener('click', () => {
+      const parsedDur = Number(pill.dataset.dur);
+      if (Number.isFinite(parsedDur) && parsedDur > 0) selectedTargetSeconds = parsedDur;
       selectedDurLabel = pill.dataset.label;
       document.querySelectorAll('#durPills .cr-dur').forEach((p) => p.classList.toggle('active', p === pill));
       refreshSettingsLabel();
@@ -199,36 +216,34 @@ import { getAuthClient, apiRequest } from './auth-client.js';
     }
   } catch {}
 
+  async function refreshAccountQuota() {
+    const quotaEl = $('quotaDisplay');
+    if (!quotaEl || !currentSession) return;
+    try {
+      const info = await apiRequest('/api/studio-preview');
+      const avail = Number(info?.seconds?.available || 0);
+      if (avail > 0) {
+        const ads = Math.max(1, Math.floor(avail / 60));
+        quotaEl.innerHTML = `Saldo: <strong>${avail} s</strong> (~${ads} ${ads === 1 ? 'anuncio' : 'anuncios'})`;
+      } else {
+        quotaEl.innerHTML = `<strong>0 s</strong> · <a href="/planes/" style="color:inherit;text-decoration:underline;">Activar plan</a>`;
+      }
+    } catch {}
+  }
+
   // Quietly initialize Supabase auth session without blocking browsing
   getAuthClient()
     .then(async (client) => {
       authClient = client;
       const { data } = await client.auth.getSession();
       currentSession = data?.session || null;
-      client.auth.onAuthStateChange((_ev, sess) => { currentSession = sess || null; });
+      if (currentSession) refreshAccountQuota();
+      client.auth.onAuthStateChange((_ev, sess) => {
+        currentSession = sess || null;
+        if (currentSession) refreshAccountQuota();
+      });
     })
     .catch(() => {});
-
-  // Instant 5s audio preview when user clicks a LATAM voice chip
-  document.querySelectorAll('#voiceRow .cr-vchip, [data-voice-id]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const vid = btn.dataset.voiceId || btn.dataset.voice || '';
-      if (vid) {
-        selectedVoiceId = vid;
-        voicePreviewAudio.pause();
-        voicePreviewAudio.src = `/assets/voices/${encodeURIComponent(vid)}.mp3`;
-        voicePreviewAudio.play().catch(() => {});
-      }
-    });
-  });
-
-  // Track raw File object when product image is selected
-  const prodInput = $('productInput');
-  if (prodInput) {
-    prodInput.addEventListener('change', () => {
-      if (prodInput.files?.[0]) productFileObj = prodInput.files[0];
-    });
-  }
 
   async function uploadFileToStudio(file, kind) {
     if (!file || !currentSession?.access_token) return null;
@@ -268,8 +283,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
         ? pickedStyle.mod
         : 'ugc_realista';
 
-    const durMap = { '30 s': 30, '1 min': 60, '2 min': 120, '3 min': 180 };
-    const targetSeconds = durMap[selectedDurLabel] || 35;
+    const targetSeconds = Number.isFinite(selectedTargetSeconds) && selectedTargetSeconds > 0 ? selectedTargetSeconds : 60;
 
     // Require signed-in account before spending preview compute
     if (!currentSession) {
@@ -284,9 +298,10 @@ import { getAuthClient, apiRequest } from './auth-client.js';
     $('prepModal').classList.add('open');
     $('prep1s').textContent = 'Subiendo…';
     try {
-      const [productAssetPath, customVoicePath] = await Promise.all([
+      const [productAssetPath, customVoicePath, referenceVideoPath] = await Promise.all([
         productFileObj ? uploadFileToStudio(productFileObj, 'image') : Promise.resolve(null),
         cloneFile ? uploadFileToStudio(cloneFile, 'voice') : Promise.resolve(null),
+        refFileObj ? uploadFileToStudio(refFileObj, 'video') : Promise.resolve(null),
       ]);
       $('prep1').classList.add('done');
       $('prep1s').textContent = '✓ Listo';
@@ -303,6 +318,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
           targetSeconds,
           productAssetPath,
           customVoicePath,
+          referenceVideoPath,
         },
       });
       $('prep2').classList.add('done');

@@ -175,12 +175,13 @@ def inject_ocr_prompt(
     prompt: str,
     *,
     ocr_prompt_injection: str = "",
+    prompt_injection: str = "",
     ocr_lines: list[str] | tuple[str, ...] | None = None,
     product_type: str = "",
     label_density: str = "minimal",
 ) -> str:
     base = str(prompt or "").strip()
-    explicit = str(ocr_prompt_injection or "").strip()
+    explicit = str(ocr_prompt_injection or prompt_injection or "").strip()
     if explicit:
         return f"{explicit} {base}".strip()
     if ocr_lines:

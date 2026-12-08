@@ -2,6 +2,7 @@ import {readProductionClipProgress} from './h3-production-status.js';
 import {secondsBalance} from './video-packages.js';
 import {json} from './backend.js';
 import {authContext,readJson,rpc,UUID} from './generations.js';
+import {dispatchModalOrchestrator} from './modal-dispatch.js';
 import {own,studioError} from './studio.js';
 export const PRODUCTION_ERRORS={
  GIFT_MANUAL:[409,'Esta película se prepara con nuestro equipo. Revisa el guion y la entrega en Mis películas.'],
@@ -67,5 +68,11 @@ export async function postProduction(context){try{
  if(!UUID.test(b.requestId||'')||!UUID.test(b.projectId||'')||!Number.isInteger(b.expected)||b.expected<1)throw Error('PRODUCTION_INVALID');
  await ensureServerlessWorkerHeartbeat(db,context.env);
  const j=await rpc(db,'studio_production_start',{p_user:user.id,p_id:b.requestId,p_project:b.projectId,p_expected:b.expected,p_enabled:await productionAccess(db,context.env,user.id)});
- return json({production:publicProduction(j)},202);
+ const pub=publicProduction(j);
+ if(context.env?.MODAL_ORCHESTRATOR_URL){
+  const dispatch=await dispatchModalOrchestrator(context.env,{action:'render_final',productionId:pub.id,projectId:b.projectId,userId:user.id});
+  if(!dispatch.dispatched)return json({code:'PRODUCTION_OFFLINE',error:PRODUCTION_ERRORS.PRODUCTION_OFFLINE[1],reason:dispatch.reason||'modal_dispatch_failed',production:pub},503);
+  return json({production:pub,dispatch},202);
+ }
+ return json({production:pub},202);
 }catch(e){return productionError(e);}}

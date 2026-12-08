@@ -1,5 +1,10 @@
 import { json } from './backend.js';
 import { authContext, readJson, rpc, UUID } from './generations.js';
+import {
+  analyzeProductLabelWithOpenAI,
+  dispatchModalOrchestrator,
+  generateScriptWithOpenAI,
+} from './modal-dispatch.js';
 import { own, signed } from './studio.js';
 import { ensureServerlessWorkerHeartbeat, productionAccess, productionError, publicProduction } from './studio-production.js';
 import { secondsBalance } from './video-packages.js';
@@ -11,25 +16,6 @@ import {
   requestSceneStillRegen,
   approveStoryboardForAnimation,
 } from './still-approval-gate.js';
-
-async function dispatchModalOrchestrator(env, payload, waitUntil = null) {
-  const endpoint = String(env?.MODAL_ORCHESTRATOR_URL || '').trim();
-  if (!endpoint.startsWith('https://')) return { dispatched: false, reason: 'not_configured' };
-  const reqPromise = fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(env.MODAL_WORKER_SECRET ? { authorization: `Bearer ${env.MODAL_WORKER_SECRET}` } : {}),
-    },
-    body: JSON.stringify(payload),
-  }).then((r) => r.json().catch(() => ({ ok: r.ok }))).catch(() => ({ ok: false }));
-  if (typeof waitUntil === 'function') {
-    waitUntil(reqPromise);
-    return { dispatched: true, async: true };
-  }
-  const res = await reqPromise;
-  return { dispatched: Boolean(res?.ok), ...res };
-}
 
 async function hydratePreviewSignedUrls(db, preview) {
   if (!preview || typeof preview !== 'object') return preview;
@@ -139,23 +125,68 @@ export async function postStudioPreview(context) {
         .single();
       if (ins.error) throw ins.error;
 
-      const dispatch = await dispatchModalOrchestrator(
-        context.env,
-        {
-          action: 'prepare_preview',
-          projectId: newProjectId,
-          userId: user.id,
-          brief,
-          styleModule: styleDir.module.id,
-          voiceId: initialPreview.voiceId,
-          aspectRatio: initialPreview.aspectRatio,
-          targetSeconds: initialPreview.targetSeconds,
-          productAssetPath: body.productAssetPath || null,
-          customVoicePath: body.customVoicePath || null,
-          customVoiceRefText: body.customVoiceRefText || '',
-        },
-        context.waitUntil,
-      );
+      // Generate real Spanish LLM script + product label OCR on Cloudflare if caller did not pass presetScenes
+      let presetScenes = Array.isArray(body.presetScenes) && body.presetScenes.length >= 2 ? body.presetScenes : null;
+      let hookBanner = String(body.hookBanner || '').trim();
+      let productLabelAnalysis = body.productLabelAnalysis || null;
+      let productSignedUrl = null;
+      if (body.productAssetPath && !productLabelAnalysis) {
+        try {
+          productSignedUrl = await signed(db, 'generation-references', body.productAssetPath);
+        } catch {}
+      }
+      const [llmScript, ocrAnalysis] = await Promise.all([
+        !presetScenes
+          ? generateScriptWithOpenAI(context.env, {
+              brief,
+              styleModule: styleDir.module.id,
+              targetSeconds: initialPreview.targetSeconds,
+            })
+          : Promise.resolve(null),
+        productSignedUrl && !productLabelAnalysis
+          ? analyzeProductLabelWithOpenAI(context.env, {
+              productSignedUrl,
+              productHint: brief,
+            })
+          : Promise.resolve(null),
+      ]);
+      if (llmScript?.scenes?.length >= 2) {
+        presetScenes = llmScript.scenes;
+        if (!hookBanner && llmScript.hookBanner) hookBanner = llmScript.hookBanner;
+      }
+      if (ocrAnalysis) {
+        productLabelAnalysis = ocrAnalysis;
+      }
+
+      const dispatch = await dispatchModalOrchestrator(context.env, {
+        action: 'prepare_preview',
+        projectId: newProjectId,
+        userId: user.id,
+        brief,
+        styleModule: styleDir.module.id,
+        voiceId: initialPreview.voiceId,
+        aspectRatio: initialPreview.aspectRatio,
+        targetSeconds: initialPreview.targetSeconds,
+        ...(hookBanner ? { hookBanner } : {}),
+        ...(presetScenes ? { presetScenes } : {}),
+        ...(productLabelAnalysis ? { productLabelAnalysis } : {}),
+        productAssetPath: body.productAssetPath || null,
+        referenceVideoPath: body.referenceVideoPath || null,
+        customVoicePath: body.customVoicePath || null,
+        customVoiceRefText: body.customVoiceRefText || '',
+      });
+      if (!dispatch.dispatched) {
+        return json(
+          {
+            ok: false,
+            code: 'PRODUCTION_OFFLINE',
+            error: 'No pudimos conectar con el motor de generación. Tu idea quedó guardada; intenta de nuevo en unos segundos.',
+            reason: dispatch.reason || 'modal_dispatch_failed',
+            projectId: newProjectId,
+          },
+          503,
+        );
+      }
       return json({ ok: true, projectId: newProjectId, revision: ins.data.revision, preview: initialPreview, dispatch, seconds }, 202);
     }
 
@@ -244,9 +275,28 @@ export async function postStudioPreview(context) {
       });
       const requestId = UUID.test(body.requestId || '') ? body.requestId : crypto.randomUUID();
 
+      const scriptDraft = String(
+        project.data?.scriptDraft ||
+          (Array.isArray(approved.scenes) ? approved.scenes.map((sc) => String(sc?.text || '').trim()).filter(Boolean).join(' ') : '') ||
+          project.data?.brief ||
+          'Anuncio CreativeRush',
+      ).trim().slice(0, 2950);
+      const nextBrandSnapshot = {
+        ...(project.brand_snapshot || {}),
+        productAssetId:
+          project.brand_snapshot?.productAssetId ||
+          approved.productAssetPath ||
+          project.data?.productAssetPath ||
+          'storyboard-approved',
+      };
+
       const upd = await db
         .from('studio_projects')
-        .update({ data: { ...project.data, storyboardPreview: approved }, revision: project.revision + 1 })
+        .update({
+          brand_snapshot: nextBrandSnapshot,
+          data: { ...project.data, scriptDraft, storyboardPreview: approved },
+          revision: project.revision + 1,
+        })
         .eq('id', project.id)
         .eq('user_id', user.id)
         .eq('revision', project.revision)
@@ -265,16 +315,24 @@ export async function postStudioPreview(context) {
           p_enabled: true,
         });
         production = publicProduction(job);
-        await dispatchModalOrchestrator(
-          context.env,
-          {
-            action: 'render_final',
-            productionId: job.id,
-            projectId: project.id,
-            userId: user.id,
-          },
-          context.waitUntil,
-        );
+        const dispatch = await dispatchModalOrchestrator(context.env, {
+          action: 'render_final',
+          productionId: job.id,
+          projectId: project.id,
+          userId: user.id,
+        });
+        if (!dispatch.dispatched) {
+          return json(
+            {
+              ok: false,
+              code: 'PRODUCTION_OFFLINE',
+              error: 'No pudimos enviar el video al motor de render. Tu vista previa sigue guardada.',
+              reason: dispatch.reason || 'modal_dispatch_failed',
+              production,
+            },
+            503,
+          );
+        }
       }
 
       return json({ ok: true, revision: upd.data.revision, preview: approved, production }, 202);

@@ -29,8 +29,8 @@
       </div>
 
       <div class="cr-hdr-right">
-        <span class="cr-quota">Te quedan <strong>10 anuncios</strong></span>
-        <a class="cr-exit" href="/">Salir</a>
+        <span class="cr-quota" id="quotaDisplay">Tu saldo</span>
+        <a class="cr-exit" href="/planes/">Planes</a>
       </div>
     </header>
 
@@ -69,13 +69,14 @@
                 </button>
 
                 <div class="cr-pop" id="settingsPopover" hidden>
-                  <div class="cr-pop-head">Voz en español</div>
+                  <div class="cr-pop-head">Voz en español LATAM (clic para escuchar)</div>
                   <div class="cr-pop-list" id="voiceList">
-                    <button type="button" class="cr-pop-item active" data-voice="latam_ugc_chica_mx" data-short="Sofía">Sofía — Mujer natural (México)</button>
-                    <button type="button" class="cr-pop-item" data-voice="latam_fitness_grave" data-short="Diego">Diego — Hombre seguro (México)</button>
-                    <button type="button" class="cr-pop-item" data-voice="latam_vendedor_dr_mx" data-short="Mateo">Mateo — Vendedor energético (MX)</button>
-                    <button type="button" class="cr-pop-item" data-voice="latam_narrador_pixar" data-short="Valeria">Valeria — Narradora (Colombia)</button>
-                    <button type="button" class="cr-pop-item" data-voice="latam_doctor_serio" data-short="Doctor">Dr. Vargas — Voz seria</button>
+                    <button type="button" class="cr-pop-item active" data-voice="latam_ugc_chica_mx" data-short="Sofía">▶ Sofía — UGC Natural (MX)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_vendedor_dr_mx" data-short="Dra. Valeria">▶ Dra. Valeria — Respuesta Directa (MX)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_narrador_pixar" data-short="Valeria">▶ Valeria — Narradora Storytelling</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_ugc_juvenil_mx" data-short="Camila">▶ Camila — UGC Juvenil Fresca (MX)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_explicadora_pro" data-short="Daniela">▶ Daniela — Explicadora Rápida (MX)</button>
+                    <button type="button" class="cr-pop-item" data-voice="latam_especialista_mx" data-short="Dra. Elena">▶ Dra. Elena — Autoridad / Salud (MX)</button>
                   </div>
 
                   <div class="cr-pop-div"></div>
@@ -280,8 +281,8 @@
         <h2>Preparando tu vista previa…</h2>
         <p>Esto es gratis y toma unos segundos. Todavía no descontamos ningún anuncio de tu plan.</p>
         <div class="cr-prep-list">
-          <div class="cr-prep-row" id="prep1"><span>1. Guion y escenas (Gemini 4 Neon)</span><span id="prep1s">Trabajando…</span></div>
-          <div class="cr-prep-row" id="prep2"><span>2. Voz real en español (Qwen3-TTS)</span><span id="prep2s">En espera</span></div>
+          <div class="cr-prep-row" id="prep1"><span>1. Guion y dirección de escenas</span><span id="prep1s">Trabajando…</span></div>
+          <div class="cr-prep-row" id="prep2"><span>2. Voz real en español LATAM</span><span id="prep2s">En espera</span></div>
           <div class="cr-prep-row" id="prep3"><span>3. Imágenes clave con tu producto</span><span id="prep3s">En espera</span></div>
         </div>
       </div>
@@ -289,6 +290,6 @@
 
     <div class="cr-toast" id="toast" role="status" aria-live="polite"></div>
 
-    <script type="module" src="/assets/studio-new.js?v=20261206-prod1"></script>
+    <script type="module" src="/assets/studio-new.js?v=20261207-prod2"></script>
   </body>
 </html>
