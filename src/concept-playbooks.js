@@ -12,7 +12,7 @@
  */
 
 export const SKELETON_CHARACTER_BIBLE =
-  'A full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils set in the eye sockets, giving an emotive, surprised, lovable face. No clothing. Same character in every shot.';
+  'Single full-frame 9:16 vertical shot (never split panels, never collage, never filmstrip). A full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils set in the eye sockets, giving an emotive, surprised, lovable face. No clothing.';
 
 export const ZACK_D_INFINITE_WORLD_RULE =
   'Single full-frame 9:16 shot (never split-screen or multi-panel collage), semi-realistic Blender/Unreal 3D explainer render with realistic human proportions, tactile skin subsurface scattering, close wide-angle lens, bright high-key lighting, zero platform edge, zero ceiling, zero walls.';
@@ -108,11 +108,14 @@ export function getConceptPlaybook(styleModule) {
 export function buildScriptSystemPrompt({ styleModule = 'ugc_realista', targetSeconds = 35 } = {}) {
   const playbook = getConceptPlaybook(styleModule);
   const baseHeader =
-    'Eres director creativo senior de Meta Ads y TikTok Ads en México/LATAM. ' +
+    'Eres director creativo senior de Meta Ads y TikTok Ads virales en México/LATAM (estilo retención máxima, CERO comerciales aburridos de radio/TV). ' +
     'Devuelve SOLO JSON válido (sin markdown) con esta estructura exacta: ' +
-    '{"hookBanner":"TEXTO CORTO MAYUSCULAS MAX 38 CHARS","scenes":[{"text":"locución natural en español mexicano/LATAM de 10-16 palabras","imagePrompt":"detailed English 9:16 visual prompt, strictly zero text overlays, zero captions, zero watermarks","motionPrompt":"slow smooth steady 24fps camera motion, zero flicker, no lipsync, no text","transition":"cut","isProduct":false}]}. ' +
-    `Duración objetivo: ~${targetSeconds} segundos en formato vertical 9:16. ` +
-    'Reglas base: español latino natural sin traducciones robóticas, estructura persuasiva clara, marca isProduct=true en las escenas donde aparece el producto real (mínimo 1 escena incluyendo el cierre). ' +
+    '{"hookBanner":"TEXTO CORTO MAYUSCULAS MAX 38 CHARS","scenes":[{"text":"frase ultra directa y natural en español mexicano de 6-10 palabras (~2.5-3.2 seg)","imagePrompt":"detailed English 9:16 single full-frame visual prompt, strictly zero text overlays, zero captions, zero watermarks","motionPrompt":"slow smooth steady 24fps camera motion, zero flicker, no lipsync, no text","transition":"cut","isProduct":false}]}. ' +
+    `Duración objetivo: ~${targetSeconds} segundos en formato vertical 9:16 con CORTES RÁPIDOS (cada escena dura ~2.5 a 3.3 segundos, nunca diapositivas lentas de 6 segundos). ` +
+    'LEY ANTI-COMERCIAL GENÉRICO: cuenta una HISTORIA REAL con tensión, humor o mecanismo visual impactante (NUNCA una lista aburrida de características). ' +
+    'PROHIBIDO usar frases clichés ("solución integral", "revolucionario", "pide la tuya hoy mismo", "transforma tu vida") y PROHIBIDO deletrear dominios en voz alta ("punto eme equis", "punto com"). ' +
+    'Usa cierres nativos de Reels/TikTok ("Link aquí abajo si quieres probarlo", o remate memorable de la historia). ' +
+    'Marca isProduct=true en las escenas donde aparece el producto real (mínimo 1-2 escenas en el giro/cierre). ' +
     'NUNCA incluyas texto, subtítulos, letras ni logos de apps dentro de imagePrompt o motionPrompt.';
 
   if (!playbook) {

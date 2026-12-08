@@ -143,7 +143,7 @@ def _boot_comfy_server():
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,     # Guaranteed $0.00/hr at idle
-    scaledown_window=15,  # Scale to $0.00/hr after 15s idle
+    scaledown_window=65,  # Stay warm across FFmpeg CPU assembly (~50s), scale to $0.00/hr after 65s idle
     max_containers=10,    # Up to 10 parallel GPUs (5 simultaneous 60s ads on 2x H200 each!)
     retries=0,            # Never auto-retry crashing GPU jobs in a hidden burn loop
     timeout=480,          # Hard 8-min kill-switch per H200 batch
@@ -339,7 +339,7 @@ class QwenImageWorker:
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,
-    scaledown_window=15,
+    scaledown_window=65,  # Stay warm across consecutive previews & QC regens, $0.00/hr idle after 65s
     max_containers=4,
     retries=0,
     timeout=300,
@@ -377,7 +377,7 @@ class H3ImageWorker:
     memory=4096,
     image=orchestrator_image,
     min_containers=0,
-    scaledown_window=15,
+    scaledown_window=65,  # Stay warm across consecutive previews & QC regens, $0.00/hr idle after 65s
     max_containers=10,
     retries=0,
     timeout=600,

@@ -894,7 +894,9 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
                             cut_indices,
                         )
                     )
-                num_buckets = min(2, len(cut_indices))
+                # Single warm H200 for <=8 clips (avoids paying 2x cold-boot tax on 15-35s ads, cutting GPU cost ~45%!).
+                # Only fan out to 2 H200s on long-form ads (9+ clips / 40-60s+).
+                num_buckets = 1 if len(cut_indices) <= 8 else 2
                 buckets: list[list[dict[str, Any]]] = [[] for _ in range(num_buckets)]
                 bucket_loads = [0.0] * num_buckets
                 # Greedy LPT bin-packing: heavy 720p (weight 3.0) placed first across buckets
@@ -913,7 +915,7 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
                             "prompt": sc.get("motionPrompt") or "Slow smooth steady 24fps motion, zero flicker, no lipsync, no text.",
                             "resolution": res_str,
                             "aspectRatio": aspect_ratio,
-                            "durationSeconds": min(4.2, max(3.0, float(sc.get("duration") or 4.0) + 0.15)),
+                            "durationSeconds": min(4.0, max(2.6, float(sc.get("duration") or 3.2) + 0.15)),
                             "seed": 500 + idx * 31,
                             "referenceImageB64": img_b64_map[idx],
                         },

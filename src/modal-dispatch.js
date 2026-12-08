@@ -104,7 +104,7 @@ export async function generateScriptWithOpenAI(
   const cleanBrief = String(brief || '').trim();
   if ((!geminiKey && !openaiKey && !zenKey) || !cleanBrief) return null;
 
-  const sceneCount = Math.max(2, Math.min(12, Math.round(Number(targetSeconds || 35) / 5.5)));
+  const sceneCount = Math.max(5, Math.min(12, Math.round(Number(targetSeconds || 30) / 3.2)));
   const styleDesc = STYLE_DIRECTIVES[styleModule] || STYLE_DIRECTIVES.ugc_realista;
   const playbook = getConceptPlaybook(styleModule);
   const sysPrompt = buildScriptSystemPrompt({ styleModule, targetSeconds });
