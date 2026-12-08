@@ -8,11 +8,19 @@
  * worker secret does not carry a Gemini key.
  */
 
+import {
+  buildScriptSystemPrompt,
+  enforcePlaybookPromptGuards,
+  getConceptPlaybook,
+} from './concept-playbooks.js';
+
 const STYLE_DIRECTIVES = {
   ugc_realista: 'Authentic Latin American handheld 9:16 TikTok UGC filmed on iPhone in warm natural daylight, relatable creator speaking naturally, clean real product packaging.',
   pixar_3d: 'High-budget Pixar 3D animated film still, expressive big-eyed 3D character, warm cinematic subsurface lighting, crisp real product packaging when shown.',
-  claymation: 'Handcrafted matte-to-satin plasticine claymation miniature diorama, warm studio cast shadows, expressive clay character, crisp real product silhouette.',
-  skeleton_3d: 'Semi-realistic 3D medical CGI anatomical skeleton with glossy ivory bones and glowing crimson internal circulation on dark studio backdrop, crisp real product hero.',
+  claymation: 'Detailed cinematic claymation scene — hand-sculpted plasticine characters with matte clay skin, fine tool striations, chunky rounded clay hands without fingernails, real woven fabric, physical miniature set with warm practical light and macro shallow depth of field.',
+  skeleton_3d: 'A full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils, in a cinematic photoreal 9:16 environment.',
+  zack_d_3d: 'Pixar-cute 3D explainer render inside an infinite seamless bright-cyan to deep-blue canvas continuing unbroken past every frame edge (no ceiling, no walls, no platform edge), soft contact shadow, color-coded state glow, macro cutaways and physical 3D data objects.',
+  crochet_3d: 'Stop-motion animation diorama scene, handmade knitted and crocheted miniature world. Every surface, character, object, and background is made of visible yarn stitches and fabric loops with single motivated natural window light and floating yarn ball orbs.',
   lego_3d: 'Crisp 3D CGI LEGO minifigure and glossy ABS brick environment in warm daylight, expressive minifigure face, crisp real product packaging.',
   producto_pro: 'High-end commercial macro tabletop product photography, softbox rim highlights, rich tactile textures, 100% crisp packaging typography.',
   reference_faithful: 'Cinematic 9:16 social video matching the reference pacing and lighting, clean real product packaging.',
@@ -92,11 +100,8 @@ export async function generateScriptWithOpenAI(
 
   const sceneCount = Math.max(2, Math.min(12, Math.round(Number(targetSeconds || 35) / 5.5)));
   const styleDesc = STYLE_DIRECTIVES[styleModule] || STYLE_DIRECTIVES.ugc_realista;
-  const sysPrompt =
-    'Eres director creativo senior de Meta Ads y TikTok Ads en México/LATAM. ' +
-    'Devuelve SOLO JSON válido (sin markdown) con esta estructura exacta: ' +
-    '{"hookBanner":"TEXTO CORTO MAYUSCULAS MAX 38 CHARS","scenes":[{"text":"locución natural en español mexicano/LATAM de 10-16 palabras","imagePrompt":"detailed English photorealistic 9:16 visual prompt, strictly zero text overlays, zero captions, zero watermarks","motionPrompt":"slow smooth steady 24fps camera motion, zero flicker, no lipsync, no text","transition":"cut","isProduct":false}]}. ' +
-    'Reglas: español latino natural sin traducciones robóticas, estructura Hook->Problema->Solución->Beneficio->CTA, marca isProduct=true en las escenas donde aparece el producto real (mínimo 1 escena incluyendo la final).';
+  const playbook = getConceptPlaybook(styleModule);
+  const sysPrompt = buildScriptSystemPrompt({ styleModule, targetSeconds });
 
   const providers = [];
   if (openaiKey) {
@@ -162,9 +167,10 @@ export async function generateScriptWithOpenAI(
       })).filter((sc) => sc.text.length > 0);
 
       if (scenes.length < 2) continue;
+      const guardedScenes = enforcePlaybookPromptGuards(scenes, styleModule);
       return {
-        hookBanner: String(parsed?.hookBanner || 'MIRA ESTO ANTES DE COMPRAR').toUpperCase().slice(0, 42),
-        scenes,
+        hookBanner: String(parsed?.hookBanner || playbook?.defaultHookBanner || 'MIRA ESTO ANTES DE COMPRAR').toUpperCase().slice(0, 42),
+        scenes: guardedScenes,
       };
     } catch {
       continue;

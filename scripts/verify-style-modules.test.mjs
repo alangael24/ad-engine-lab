@@ -19,12 +19,17 @@ import {
   resolveStyleDirection,
   sanitizeH3MotionPrompt,
 } from '../src/style-modules.js';
+import {
+  buildScriptSystemPrompt,
+  enforcePlaybookPromptGuards,
+  getConceptPlaybook,
+} from '../src/concept-playbooks.js';
 import { ANALYSIS_INSTRUCTIONS, extractEditingProfile } from '../src/reference-analysis.js';
 import { sampleFrames, validateAnalysis } from '../assets/reference-model.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-test('lists 6 proven public style modules with valid LATAM voice defaults', () => {
+test('lists 8 proven public style modules with valid LATAM voice defaults', () => {
   const mods = listPublicStyleModules();
   const ids = mods.map((m) => m.id);
   assert.deepEqual(ids, [
@@ -32,12 +37,54 @@ test('lists 6 proven public style modules with valid LATAM voice defaults', () =
     'pixar_3d',
     'claymation',
     'skeleton_3d',
+    'zack_d_3d',
+    'crochet_3d',
     'lego_3d',
     'producto_pro',
   ]);
   for (const m of mods) {
     assert.ok(m.defaultVoiceId.startsWith('latam_'));
   }
+});
+
+test('concept playbooks enforce Skeleton, Zack D, Claymation, and Crochet prompt invariants', () => {
+  for (const id of ['skeleton_3d', 'zack_d_3d', 'claymation', 'crochet_3d']) {
+    assert.ok(getConceptPlaybook(id), `missing playbook for ${id}`);
+    const sys = buildScriptSystemPrompt({ styleModule: id, targetSeconds: 45 });
+    assert.match(sys, /PLAYBOOK OBLIGATORIO/);
+  }
+
+  const skel = enforcePlaybookPromptGuards(
+    [{ id: 's1', text: 'Día 1', imagePrompt: 'Standing in rainy city street', motionPrompt: 'Slow push-in' }],
+    'skeleton_3d',
+  );
+  assert.match(skel[0].imagePrompt, /ivory-cream bones/i);
+  assert.match(skel[0].imagePrompt, /zero text overlays/i);
+
+  const zack = enforcePlaybookPromptGuards(
+    [{ id: 's1', text: 'Mira esto', imagePrompt: 'Capsule sitting on a stage with red glow', motionPrompt: 'Camera pushes across stage' }],
+    'zack_d_3d',
+  );
+  assert.doesNotMatch(zack[0].imagePrompt, /\bstage\b/i);
+  assert.doesNotMatch(zack[0].motionPrompt, /\bstage\b/i);
+  assert.match(zack[0].imagePrompt, /infinite seamless/i);
+
+  const clay = enforcePlaybookPromptGuards(
+    [{ id: 's1', text: 'Cansado', imagePrompt: 'Tired office worker at desk', motionPrompt: 'Choppy stop-motion head shake with flicker' }],
+    'claymation',
+  );
+  assert.match(clay[0].imagePrompt, /hand-sculpted plasticine/i);
+  assert.match(clay[0].imagePrompt, /no realistic fingernails/i);
+  assert.doesNotMatch(clay[0].motionPrompt, /stop-motion|choppy|with flicker/i);
+  assert.match(clay[0].motionPrompt, /zero flicker/i);
+
+  const croch = enforcePlaybookPromptGuards(
+    [{ id: 's1', text: 'Aroma', imagePrompt: 'Man with knitted skin under studio lighting', motionPrompt: 'Slow nod' }],
+    'crochet_3d',
+  );
+  assert.doesNotMatch(croch[0].imagePrompt, /knitted skin|studio lighting/i);
+  assert.match(croch[0].imagePrompt, /fully crocheted and knitted/i);
+  assert.match(croch[0].motionPrompt, /remains fully crocheted and knitted/i);
 });
 
 test('reference analysis preserves beat cut/continue cadence and stays backwards compatible', () => {

@@ -31,8 +31,10 @@ from typing import Any
 STYLE_DIRECTIVES = {
     "ugc_realista": "Authentic Latin American handheld 9:16 TikTok UGC filmed on iPhone in warm natural daylight, relatable creator speaking naturally, clean real product packaging.",
     "pixar_3d": "High-budget Pixar 3D animated film still, expressive big-eyed 3D character, warm cinematic subsurface lighting, razor-sharp real product packaging when shown.",
-    "claymation": "Handcrafted matte-to-satin plasticine claymation miniature diorama, warm studio cast shadows, expressive clay character, crisp real product silhouette.",
-    "skeleton_3d": "Semi-realistic 3D medical CGI anatomical skeleton with glossy ivory bones and glowing crimson internal circulation on dark studio backdrop, crisp real product hero.",
+    "claymation": "Detailed cinematic claymation scene — hand-sculpted plasticine characters with matte clay skin, fine tool striations, chunky rounded clay hands without fingernails, real woven fabric, physical miniature set with warm practical light and macro shallow depth of field.",
+    "skeleton_3d": "A full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils, in a cinematic photoreal 9:16 environment.",
+    "zack_d_3d": "Pixar-cute 3D explainer render inside an infinite seamless bright-cyan to deep-blue canvas continuing unbroken past every frame edge (no ceiling, no walls, no platform edge), soft contact shadow, color-coded state glow, macro cutaways and physical 3D data objects.",
+    "crochet_3d": "Stop-motion animation diorama scene, handmade knitted and crocheted miniature world. Every surface, character, object, and background is made of visible yarn stitches and fabric loops with single motivated natural window light and floating yarn ball orbs.",
     "lego_3d": "Crisp 3D CGI LEGO minifigure and glossy ABS brick environment in warm daylight, expressive minifigure face, crisp real product packaging.",
     "producto_pro": "High-end commercial macro tabletop product photography, softbox rim highlights, rich tactile textures, 100% crisp packaging typography.",
 }

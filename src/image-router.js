@@ -33,7 +33,7 @@ export const SCENE_CATEGORIES = Object.freeze([
 
 const SCENE_CATEGORY_SET = new Set(SCENE_CATEGORIES);
 const LABEL_DENSITY_SET = new Set(['none', 'minimal', 'dense']);
-const STYLIZED_3D_MODULES = new Set(['pixar_3d', 'claymation', 'lego_3d', 'skeleton_3d']);
+const STYLIZED_3D_MODULES = new Set(['pixar_3d', 'claymation', 'lego_3d', 'skeleton_3d', 'zack_d_3d', 'crochet_3d']);
 
 export const NANO_BANANA_2K_MODEL = 'gemini-3.1-flash-image-preview';
 export const NANO_BANANA_1K_MODEL = 'gemini-2.5-flash-image';

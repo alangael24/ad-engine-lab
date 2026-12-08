@@ -102,8 +102,9 @@ import { getAuthClient, apiRequest } from './auth-client.js';
         card.classList.add('picked');
         pickedStyle = { mod: card.dataset.mod, label: card.dataset.label };
         const ta = $('promptInput');
-        if (!ta.value.trim() && card.dataset.prompt) {
-          ta.value = card.dataset.prompt;
+        if (ta && !ta.value.trim() && card.dataset.prompt) {
+          ta.placeholder = card.dataset.prompt;
+          ta.focus();
         }
       }
       renderChips();
@@ -279,7 +280,10 @@ import { getAuthClient, apiRequest } from './auth-client.js';
 
     const mod = refAttachment
       ? 'reference_faithful'
-      : pickedStyle && ['ugc_realista', 'pixar_3d', 'claymation', 'skeleton_3d', 'lego_3d', 'producto_pro'].includes(pickedStyle.mod)
+      : pickedStyle &&
+          ['ugc_realista', 'pixar_3d', 'claymation', 'skeleton_3d', 'zack_d_3d', 'crochet_3d', 'lego_3d', 'producto_pro'].includes(
+            pickedStyle.mod,
+          )
         ? pickedStyle.mod
         : 'ugc_realista';
 

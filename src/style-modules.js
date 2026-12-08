@@ -71,15 +71,15 @@ export const STYLE_MODULES = Object.freeze({
 
   claymation: Object.freeze({
     id: 'claymation',
-    name: 'Claymation 3D',
-    tagline: 'Plastilina táctil hecha a mano con texturas vibrantes que frenan el scroll al instante.',
+    name: 'Claymation Artesanal',
+    tagline: 'Miniatura física hecha a mano en plastilina real que frena el scroll al instante.',
     idealFor: 'Hooks disruptivos, problemas cotidianos exagerados y anuncios virales compartibles',
     defaultVoiceId: 'latam_vendedor_dr_mx',
     requiresReference: false,
     imageStyleRule:
-      'Cinematic photographed handmade plasticine clay miniature: matte-to-satin warm clay with subtle sculpting marks, real soft cast shadows inside a complete miniature set; preserve exact product silhouette and printed label.',
+      'Detailed cinematic claymation scene — hand-sculpted plasticine characters with matte clay skin carrying thumb-worked smoothing and fine tool striations, chunky rounded clay hands with no realistic fingernails, real woven fabric clothing, physical miniature set photographed with macro shallow depth of field and warm practical light; miniature world continuing beyond every frame edge; preserve exact product silhouette and printed paper label.',
     motionSafetyRule:
-      'Smooth fluid 24fps 3D claymation CGI motion, steady studio lighting, zero stop-motion jitter, zero flicker, no text.',
+      'Smooth fluid 24fps 3D claymation motion, steady miniature-set lighting, zero flicker, no text.',
     continuityRule:
       'Preserve clay set props, lighting, and character sculpt identically across chained hops.',
     bannedMotionTokens: ['stop-motion', 'stop motion', 'choppy', 'flicker', 'flickers', 'flickering', 'strobe'],
@@ -89,20 +89,56 @@ export const STYLE_MODULES = Object.freeze({
 
   skeleton_3d: Object.freeze({
     id: 'skeleton_3d',
-    name: '3D Anatómico / Skeleton',
-    tagline: 'Visualización 3D interna del cuerpo mostrando el problema y cómo actúa tu producto.',
-    idealFor: 'Suplementos, salud, nutrición, dolor articular, circulación y fitness',
-    defaultVoiceId: 'latam_doctor_serio',
+    name: 'Skeleton Viral (Día 1 → Día 365)',
+    tagline: 'Formato viral con esqueleto 3D expresivo en progresión escalada (Día 1 → Día 30 → Día 365).',
+    idealFor: 'Transformaciones, suplementos, SaaS, B2B, hábitos, costo de inacción y hooks virales',
+    defaultVoiceId: 'latam_especialista_mx',
     requiresReference: false,
     imageStyleRule:
-      'Clean 3D medical CGI animation featuring a friendly expressive ivory anatomical skeleton with translucent highlights on a clean dark studio backdrop; preserve real product hero in 720p reveal shots.',
+      'A full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils set in the eye sockets. Cinematic 3D animated render in a photoreal environment, warm atmospheric lighting, 9:16 vertical; preserve exact real product packaging in reveal shots.',
     motionSafetyRule:
-      'Smooth fluid 24fps 3D medical CGI animation, clear internal glowing circulation/mechanism progression, steady studio lighting, zero flicker, no text.',
+      'Smooth fluid 24fps cinematic 3D animation, one clear skeleton action and one simple camera move, steady atmospheric lighting, zero flicker, no lipsync, no text.',
     continuityRule:
-      'Keep camera framing distance and recurring accessories (headband, posture) consistent across chained hops; avoid abrupt zoom-outs.',
+      'Keep the exact same Bare-Bones Cinematic skeleton proportions, eyes, and world lighting across every scene.',
     bannedMotionTokens: ['stop-motion', 'flicker', 'strobe'],
     recommendedResolution: { product: '720p', story: '480p_upscale' },
     defaultTransitionMix: 'mechanism_continue_blocks',
+  }),
+
+  zack_d_3d: Object.freeze({
+    id: 'zack_d_3d',
+    name: 'Zack D. Explainer 3D',
+    tagline: 'Explicación 3D hiper-viral sobre lienzo azul infinito mostrando el mecanismo por dentro.',
+    idealFor: 'Salud, suplementos, ciencia de producto, curiosidades y demos con autoridad',
+    defaultVoiceId: 'latam_especialista_mx',
+    requiresReference: false,
+    imageStyleRule:
+      'Pixar-cute 3D medical/explainer render inside an infinite seamless bright-cyan to deep-blue canvas continuing unbroken past every frame edge (no ceiling, no walls, no platform edge), soft contact shadow, color-coded state glow (red problem, cyan mechanism, gold win), macro cutaways and physical 3D data objects, photo-accurate product reveal.',
+    motionSafetyRule:
+      'Smooth continuous 24fps 3D explainer camera journey, one concrete physical mechanism action per shot, steady lighting, zero flicker, no captions.',
+    continuityRule:
+      'Keep the same infinite blue canvas and scale-anchor character across every beat.',
+    bannedMotionTokens: ['stop-motion', 'flicker', 'strobe'],
+    recommendedResolution: { product: '720p', story: '480p_upscale' },
+    defaultTransitionMix: 'mechanism_continue_blocks',
+  }),
+
+  crochet_3d: Object.freeze({
+    id: 'crochet_3d',
+    name: 'Crochet Diorama 3D',
+    tagline: 'Mundo miniatura 100% tejido a mano en estambre y crochet con textura hiper-táctil.',
+    idealFor: 'Perfumes, bienestar, skincare, hogar, regalos y marcas que buscan estética única',
+    defaultVoiceId: 'latam_narrador_pixar',
+    requiresReference: false,
+    imageStyleRule:
+      'Stop-motion animation diorama scene, handmade knitted and crocheted miniature world. Every surface, character, object, and background is made of visible yarn stitches and fabric loops. Simple body poses, floating yarn ball orbs for atmospheric effects, single motivated natural window light. No smooth surfaces, no photorealistic skin, no studio lighting.',
+    motionSafetyRule:
+      'Gentle deliberate motion, minimal locked or slow-push camera. Ensure the entire scene remains fully crocheted and knitted throughout every frame with visible yarn stitch texture and zero smooth CGI surfaces, zero flicker, no text.',
+    continuityRule:
+      'Keep the same handmade yarn diorama palette, character proportions, and single motivated light direction across every scene.',
+    bannedMotionTokens: ['flicker', 'strobe'],
+    recommendedResolution: { product: '720p', story: '480p_upscale' },
+    defaultTransitionMix: 'dynamic_cuts',
   }),
 
   lego_3d: Object.freeze({

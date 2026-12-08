@@ -46,7 +46,7 @@ SCENE_CATEGORIES: tuple[str, ...] = (
 SCENE_CATEGORY_SET: frozenset[str] = frozenset(SCENE_CATEGORIES)
 LABEL_DENSITIES: tuple[str, ...] = ("none", "minimal", "dense")
 LABEL_DENSITY_SET: frozenset[str] = frozenset(LABEL_DENSITIES)
-STYLIZED_3D_MODULES: frozenset[str] = frozenset({"pixar_3d", "claymation", "lego_3d", "skeleton_3d"})
+STYLIZED_3D_MODULES: frozenset[str] = frozenset({"pixar_3d", "claymation", "lego_3d", "skeleton_3d", "zack_d_3d", "crochet_3d"})
 
 NANO_BANANA_2K_MODEL = "gemini-3.1-flash-image-preview"
 NANO_BANANA_1K_MODEL = "gemini-2.5-flash-image"
