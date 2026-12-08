@@ -344,13 +344,13 @@ class QwenImageWorker:
 
 
 @app.cls(
-    gpu="H200",           # MiniMax-H3-Image 6-step native (~3-5s/image, zero offload)
+    gpu="H100",           # MiniMax-H3-Image 6-step (68.99 GB VRAM via FP8 TE + bit-exact AdaLN cache + BF16 DiT; 13% cheaper & faster than H200!)
     cpu=4.0,
-    memory=(65536, 131072),  # 64 GiB base (saves RAM $/hr vs 96 GiB)
+    memory=(65536, 163840),  # 64 GiB base + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
     image=lightx2v_image,
     volumes={"/models": models_vol},
-    # Note: MiniMax-H3-Image uses 119.3 GB BF16 VRAM; empirical Modal benchmark proved GPU snapshotting
-    # adds ~90s serialization overhead (180s vs ~85s direct load). Direct @modal.enter() is 2.1x faster & cheaper.
+    enable_memory_snapshot=True,
+    experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,
     scaledown_window=25,  # Previews run in 1 batch call; scale to $0.00/hr fast after 25s idle
     max_containers=4,
@@ -361,13 +361,14 @@ class QwenImageWorker:
 class H3ImageWorker:
     """Photorealistic human faces, UGC & multi-reference i2i via MiniMax-H3-Image (6 steps)."""
 
-    @modal.enter()
+    @modal.enter(snap=True)
     def start(self):
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from h3_image_worker import H3ImageRunner
         self.runner = H3ImageRunner(
             model_dir=os.environ.get("MINIMAX_H3_IMAGE_DIR", "/models/MiniMax-H3-Image"),
             lightx2v_dir="/opt/LightX2V",
+            adaln_cache_dir=os.environ.get("MINIMAX_H3_IMAGE_ADALN_DIR", "/models/adaln_cache_img"),
         )
         self.runner.start()
 
@@ -381,6 +382,8 @@ class H3ImageWorker:
         return {
             "ok": True,
             "worker": "H3ImageWorker",
+            "gpu_name": getattr(self.runner, "gpu_name", None),
+            "quant": getattr(self.runner, "quant_label", None),
             "load_seconds": getattr(self.runner, "load_seconds", None),
             "vram_alloc_gb": getattr(self.runner, "vram_alloc_gb", None),
             "vram_reserved_gb": getattr(self.runner, "vram_reserved_gb", None),

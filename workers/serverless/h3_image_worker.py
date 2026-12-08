@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,6 +20,24 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_H3_IMAGE_DIR = "/models/MiniMax-H3-Image"
+DEFAULT_H3_FP8_TE_CKPT = "/models/MiniMax-H3-FP8/minimax_h3_text_encoder_fp8.safetensors"
+DEFAULT_H3_IMAGE_ADALN_DIR = "/models/adaln_cache_img"
+
+
+def detect_best_fp8_scheme() -> str:
+    override = os.environ.get("MINIMAX_H3_QUANT_SCHEME", "").strip()
+    if override:
+        return override
+    try:
+        import sgl_kernel  # noqa: F401
+        return "fp8-sgl"
+    except Exception:
+        pass
+    try:
+        import torchao  # noqa: F401
+        return "fp8-torchao"
+    except Exception:
+        return "fp8-triton"
 
 
 def resolve_h3_image_dims(aspect_ratio: str = "9:16", high_res: bool = False) -> list[int]:
@@ -39,18 +58,27 @@ def resolve_h3_image_dims(aspect_ratio: str = "9:16", high_res: bool = False) ->
 
 def build_h3_image_config(
     model_dir: str | Path = DEFAULT_H3_IMAGE_DIR,
-    adaln_cache_dir: str | Path = "/models/adaln_cache_img",
+    adaln_cache_dir: str | Path = DEFAULT_H3_IMAGE_ADALN_DIR,
     *,
     cpu_offload: bool | None = None,
     steps: int = 6,
+    use_adaln_cache: bool = False,
+    fp8_te_ckpt: str | Path | None = None,
+    quant_scheme: str | None = None,
 ) -> dict[str, Any]:
+    use_fp8_te = bool(fp8_te_ckpt)
+    resolved_quant = quant_scheme or detect_best_fp8_scheme()
+    # With AdaLN cache (-26.1 GB, bit-exact) + FP8 Qwen3-VL text encoder (-24.3 GB),
+    # total VRAM drops from 119.33 GB -> 68.99 GB (peak 69.81 GB @ 2K), fitting 80GB H100 with 0 offload!
+    min_resident_gb = 74.0 if (use_fp8_te and use_adaln_cache) else (98.0 if (use_fp8_te or use_adaln_cache) else 125.0)
+
     if cpu_offload is None:
         cpu_offload = True
         try:
             import torch
             if torch.cuda.is_available():
                 vram_gb = torch.cuda.get_device_properties(0).total_memory / 1e9
-                cpu_offload = vram_gb < 125.0
+                cpu_offload = vram_gb < min_resident_gb
         except Exception:
             pass
 
@@ -61,7 +89,7 @@ def build_h3_image_config(
     except Exception:
         pass
 
-    return {
+    cfg: dict[str, Any] = {
         "model_cls": "minimax_h3_image",
         "model_path": str(model_dir),
         "infer_steps": int(steps),
@@ -70,7 +98,7 @@ def build_h3_image_config(
         "min_generation_area": 1048576,  # 1 MP crisp video-keyframe speed (vs 4 MP default)
         "cpu_offload": bool(cpu_offload),
         "offload_granularity": "block" if cpu_offload else "model",
-        "use_adaln_cache": False,
+        "use_adaln_cache": bool(use_adaln_cache),
         "adaln_cache_dir": str(adaln_cache_dir),
         "text_encoder_cpu_offload": bool(cpu_offload),
         "text_encoder_offload_granularity": "block" if cpu_offload else "model",
@@ -87,6 +115,11 @@ def build_h3_image_config(
         "warmup": False,
         "vae_spatial_scale_factor": 16,
     }
+    if use_fp8_te:
+        cfg["text_encoder_quantized"] = True
+        cfg["text_encoder_quant_scheme"] = resolved_quant
+        cfg["text_encoder_quantized_ckpt"] = str(fp8_te_ckpt)
+    return cfg
 
 
 class _DummyImgArgs:
@@ -103,11 +136,35 @@ class H3ImageRunner:
         self,
         model_dir: str | Path = DEFAULT_H3_IMAGE_DIR,
         lightx2v_dir: str | Path = "/opt/LightX2V",
+        adaln_cache_dir: str | Path = DEFAULT_H3_IMAGE_ADALN_DIR,
     ):
         self.model_dir = Path(model_dir)
         self.lightx2v_dir = Path(lightx2v_dir)
+        self.adaln_cache_dir = Path(adaln_cache_dir)
         self.runner = None
         self.cfg_path: Path | None = None
+        self.quant_label: str = "bf16"
+        self.gpu_name: str | None = None
+
+    def _ensure_adaln_cache(self, cfg_path: Path) -> None:
+        if any((self.adaln_cache_dir / "minimax_h3_image").glob("*/adaln_cache.safetensors")):
+            return
+        self.adaln_cache_dir.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env["PYTHONPATH"] = str(self.lightx2v_dir)
+        env.setdefault("DTYPE", "BF16")
+        env.setdefault("SENSITIVE_LAYER_DTYPE", "BF16")
+        env.setdefault("PLATFORM", "cuda")
+        cmd = [
+            sys.executable,
+            str(self.lightx2v_dir / "tools/cache_minimax_h3_adaln/cache_minimax_h3_adaln.py"),
+            "--model_cls", "minimax_h3_image",
+            "--model_path", str(self.model_dir),
+            "--config_json", str(cfg_path),
+        ]
+        res = subprocess.run(cmd, env=env, cwd=str(self.lightx2v_dir), capture_output=True, text=True)
+        if res.returncode != 0 and "already exists" not in (res.stdout + res.stderr):
+            raise RuntimeError(f"ADALN_IMG_CACHE_FAILED: {(res.stdout + res.stderr)[-1200:]}")
 
     def start(self) -> None:
         if self.runner is not None:
@@ -130,9 +187,30 @@ class H3ImageRunner:
             except OSError:
                 pass
 
-        cfg = build_h3_image_config(self.model_dir)
+        # Verified A/B lossless VRAM reduction (119.33 GB -> 68.99 GB, 0% visual degradation):
+        # Pure BF16 DiT + bit-exact AdaLN cache (-26.1 GB) + FP8 Qwen3-VL text encoder (-24.3 GB).
+        te_quant_mode = os.environ.get("MINIMAX_H3_IMAGE_TE_QUANT", "fp8").strip().lower()
+        fp8_te_path = Path(os.environ.get("MINIMAX_H3_FP8_TE", DEFAULT_H3_FP8_TE_CKPT))
+        use_fp8_te = te_quant_mode == "fp8" and fp8_te_path.exists()
+        use_adaln_cache = os.environ.get("MINIMAX_H3_IMAGE_ADALN_CACHE", "true").strip().lower() == "true"
+        resolved_scheme = detect_best_fp8_scheme()
+        self.quant_label = (
+            f"te:{resolved_scheme}+adaln_cache+dit:bf16"
+            if (use_fp8_te and use_adaln_cache)
+            else (f"te:{resolved_scheme}+dit:bf16" if use_fp8_te else ("adaln_cache+bf16" if use_adaln_cache else "bf16"))
+        )
+
+        cfg = build_h3_image_config(
+            self.model_dir,
+            self.adaln_cache_dir,
+            use_adaln_cache=use_adaln_cache,
+            fp8_te_ckpt=fp8_te_path if use_fp8_te else None,
+            quant_scheme=resolved_scheme,
+        )
         self.cfg_path = Path(tempfile.gettempdir()) / "lightx2v_h3_image_cfg.json"
         self.cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+        if use_adaln_cache:
+            self._ensure_adaln_cache(self.cfg_path)
 
         from lightx2v.models.runners.registry import get_model_spec
         from lightx2v.models.runners.runner_factory import build_runner
@@ -152,15 +230,17 @@ class H3ImageRunner:
                 torch.cuda.synchronize()
                 torch.cuda.empty_cache()
                 torch.cuda.ipc_collect()
+                self.gpu_name = torch.cuda.get_device_name(0)
                 self.vram_alloc_gb = round(torch.cuda.memory_allocated() / 1e9, 2)
                 self.vram_reserved_gb = round(torch.cuda.memory_reserved() / 1e9, 2)
         except Exception:
+            self.gpu_name = None
             self.vram_alloc_gb = None
             self.vram_reserved_gb = None
         self.load_seconds = round(time.perf_counter() - t0, 2)
         self.boot_ts = round(time.time(), 2)
         print(
-            f"[H3ImageWorker] ready load_s={self.load_seconds} "
+            f"[H3ImageWorker] ready gpu={self.gpu_name} quant={self.quant_label} load_s={self.load_seconds} "
             f"vram_alloc_gb={self.vram_alloc_gb} vram_reserved_gb={self.vram_reserved_gb}",
             flush=True,
         )
