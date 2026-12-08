@@ -8,6 +8,7 @@
  * worker secret does not carry a Gemini key.
  */
 
+import { readEvents } from '../assets/chat-stream.js';
 import { SCRIPT_MODEL, WORKFLOW_MODEL } from '../assets/model-routing.js';
 import { openCodeHeaders } from './model-provider.js';
 import {
@@ -93,9 +94,11 @@ function stripJsonFences(raw) {
 
 export async function generateScriptWithOpenAI(
   env,
-  { brief, styleModule = 'ugc_realista', targetSeconds = 35, fetchImpl = fetch } = {},
+  { brief, styleModule = 'ugc_realista', targetSeconds = 35, fetchImpl = fetch, diagnostics = null } = {},
 ) {
-  const openaiKey = String(env?.OPENAI_API_KEY || '').trim();
+  const openaiKey = String(
+    env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY || '',
+  ).trim();
   const zenKey = String(env?.OPENCODE_API_KEY || env?.REFERENCE_FLASH_KEY || '').trim();
   const cleanBrief = String(brief || '').trim();
   if ((!openaiKey && !zenKey) || !cleanBrief) return null;
@@ -104,48 +107,39 @@ export async function generateScriptWithOpenAI(
   const styleDesc = STYLE_DIRECTIVES[styleModule] || STYLE_DIRECTIVES.ugc_realista;
   const playbook = getConceptPlaybook(styleModule);
   const sysPrompt = buildScriptSystemPrompt({ styleModule, targetSeconds });
+  const userPrompt = `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida). Devuelve únicamente un objeto JSON válido.`;
 
   const providers = [];
   if (zenKey) {
     providers.push({
-      name: 'opencode_zen',
+      name: 'opencode_zen_flash',
       url: 'https://opencode.ai/zen/go/v1/chat/completions',
+      isStream: true,
+      timeoutMs: 25000,
       headers: openCodeHeaders({
         authorization: `Bearer ${zenKey}`,
         'content-type': 'application/json',
         'x-opencode-session': `creativerush-playbook-${crypto.randomUUID()}`,
       }),
       body: {
-        model: String(env?.ZEN_SCRIPT_MODEL || SCRIPT_MODEL || 'deepseek-v4-flash-vision-exp'),
+        model: String(env?.ZEN_SCRIPT_MODEL || 'deepseek-flash'),
         reasoning_effort: 'none',
-        max_tokens: 2600,
+        stream: true,
+        max_tokens: 3200,
         temperature: 0.7,
+        response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: sysPrompt },
-          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida).` },
+          { role: 'user', content: userPrompt },
         ],
       },
     });
   }
   if (openaiKey) {
     providers.push({
-      name: 'openai_responses',
-      url: 'https://api.openai.com/v1/responses',
-      headers: { authorization: `Bearer ${openaiKey}`, 'content-type': 'application/json' },
-      body: {
-        model: String(env?.OPENAI_SCRIPT_MODEL || WORKFLOW_MODEL || 'gpt-4o-mini'),
-        store: false,
-        text: { format: { type: 'json_object' } },
-        input: [
-          { role: 'system', content: sysPrompt },
-          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida).` },
-        ],
-      },
-      isResponsesApi: true,
-    });
-    providers.push({
       name: 'openai_chat',
       url: 'https://api.openai.com/v1/chat/completions',
+      timeoutMs: 18000,
       headers: { authorization: `Bearer ${openaiKey}`, 'content-type': 'application/json' },
       body: {
         model: String(env?.OPENAI_SCRIPT_MODEL || 'gpt-4o-mini'),
@@ -153,7 +147,48 @@ export async function generateScriptWithOpenAI(
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: sysPrompt },
-          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida).` },
+          { role: 'user', content: userPrompt },
+        ],
+      },
+    });
+    providers.push({
+      name: 'openai_responses',
+      url: 'https://api.openai.com/v1/responses',
+      timeoutMs: 22000,
+      headers: { authorization: `Bearer ${openaiKey}`, 'content-type': 'application/json' },
+      body: {
+        model: String(env?.OPENAI_SCRIPT_MODEL || WORKFLOW_MODEL || 'gpt-6-astra'),
+        store: false,
+        reasoning: { effort: 'low' },
+        max_output_tokens: 4500,
+        text: { format: { type: 'json_object' } },
+        input: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      },
+    });
+  }
+  if (zenKey && SCRIPT_MODEL && SCRIPT_MODEL !== 'deepseek-flash') {
+    providers.push({
+      name: 'opencode_zen_legacy',
+      url: 'https://opencode.ai/zen/go/v1/chat/completions',
+      isStream: true,
+      timeoutMs: 20000,
+      headers: openCodeHeaders({
+        authorization: `Bearer ${zenKey}`,
+        'content-type': 'application/json',
+        'x-opencode-session': `creativerush-playbook-${crypto.randomUUID()}`,
+      }),
+      body: {
+        model: SCRIPT_MODEL,
+        reasoning_effort: 'none',
+        stream: true,
+        max_tokens: 3200,
+        temperature: 0.7,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: userPrompt },
         ],
       },
     });
@@ -165,28 +200,65 @@ export async function generateScriptWithOpenAI(
         method: 'POST',
         headers: prov.headers,
         body: JSON.stringify(prov.body),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(prov.timeoutMs || 22000),
       });
-      if (!res.ok) continue;
-      const data = await res.json();
-      let content = data?.choices?.[0]?.message?.content || data?.output_text || '';
-      if (!content && Array.isArray(data?.output)) {
-        for (const item of data.output) {
-          for (const part of item?.content || []) {
-            if (typeof part?.text === 'string' && part.text.trim()) {
-              content += part.text;
+      if (!res.ok) {
+        let errCode = `http_${res.status}`;
+        try {
+          const errBody = await res.json();
+          const c = errBody?.error?.code || errBody?.error?.type || errBody?.error?.message;
+          if (typeof c === 'string' && c.trim()) errCode = `${res.status}:${c.trim().slice(0, 64)}`;
+        } catch {}
+        if (Array.isArray(diagnostics)) diagnostics.push({ provider: prov.name, status: res.status, err: errCode });
+        continue;
+      }
+
+      let content = '';
+      const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
+      if (prov.isStream || ct.includes('text/event-stream')) {
+        await readEvents(
+          res,
+          (d) => {
+            for (const c of d?.choices || []) {
+              if (typeof c?.delta?.content === 'string') content += c.delta.content;
+            }
+            if (d?.type === 'response.output_text.delta' && typeof d?.delta === 'string') {
+              content += d.delta;
+            }
+          },
+          4 * 1024 * 1024,
+        );
+      } else {
+        const data = await res.json();
+        content = data?.choices?.[0]?.message?.content || data?.output_text || '';
+        if (!content && Array.isArray(data?.output)) {
+          for (const item of data.output) {
+            for (const part of item?.content || []) {
+              if (typeof part?.text === 'string' && part.text.trim()) {
+                content += part.text;
+              }
             }
           }
         }
       }
-      if (!content) continue;
+
+      if (!content) {
+        if (Array.isArray(diagnostics)) diagnostics.push({ provider: prov.name, status: res.status, err: 'empty_content' });
+        continue;
+      }
       const cleaned = stripJsonFences(content);
       const startIdx = cleaned.indexOf('{');
       const endIdx = cleaned.lastIndexOf('}');
-      if (startIdx < 0 || endIdx <= startIdx) continue;
+      if (startIdx < 0 || endIdx <= startIdx) {
+        if (Array.isArray(diagnostics)) diagnostics.push({ provider: prov.name, status: res.status, err: 'no_json_braces' });
+        continue;
+      }
       const parsed = JSON.parse(cleaned.slice(startIdx, endIdx + 1));
       const rawScenes = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
-      if (rawScenes.length < 2) continue;
+      if (rawScenes.length < 2) {
+        if (Array.isArray(diagnostics)) diagnostics.push({ provider: prov.name, status: res.status, err: `scenes_${rawScenes.length}` });
+        continue;
+      }
 
       const scenes = rawScenes.slice(0, 12).map((sc, idx) => ({
         id: `s${idx + 1}`,
@@ -200,14 +272,24 @@ export async function generateScriptWithOpenAI(
         isProduct: Boolean(sc?.isProduct ?? (idx === rawScenes.length - 1 || idx === Math.floor(rawScenes.length / 2))),
       })).filter((sc) => sc.text.length > 0);
 
-      if (scenes.length < 2) continue;
+      if (scenes.length < 2) {
+        if (Array.isArray(diagnostics)) diagnostics.push({ provider: prov.name, status: res.status, err: 'empty_scene_texts' });
+        continue;
+      }
       const guardedScenes = enforcePlaybookPromptGuards(scenes, styleModule);
       return {
         provider: prov.name,
         hookBanner: String(parsed?.hookBanner || playbook?.defaultHookBanner || 'MIRA ESTO ANTES DE COMPRAR').toUpperCase().slice(0, 42),
         scenes: guardedScenes,
       };
-    } catch {
+    } catch (err) {
+      if (Array.isArray(diagnostics)) {
+        diagnostics.push({
+          provider: prov.name,
+          status: 0,
+          err: String(err?.name || err?.message || 'exception').slice(0, 64),
+        });
+      }
       continue;
     }
   }
@@ -218,7 +300,9 @@ export async function analyzeProductLabelWithOpenAI(
   env,
   { productSignedUrl, productHint = '', fetchImpl = fetch } = {},
 ) {
-  const apiKey = String(env?.OPENAI_API_KEY || '').trim();
+  const apiKey = String(
+    env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY || '',
+  ).trim();
   if (!apiKey || !productSignedUrl) return null;
 
   try {

@@ -665,12 +665,21 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
   let resolvedHookBanner = hookBanner;
   let productLabelAnalysis = null;
   let scriptProvider = presetScenes ? 'caller' : null;
-  if (!resolvedPresetScenes && (env?.OPENAI_API_KEY || env?.REFERENCE_FLASH_KEY || env?.OPENCODE_API_KEY)) {
+  const scriptDiagnostics = [];
+  if (
+    !resolvedPresetScenes &&
+    (env?.OPENAI_API_KEY ||
+      env?.REFERENCE_OPENAI_KEY ||
+      env?.EDITORIAL_ASTRA_API_KEY ||
+      env?.REFERENCE_FLASH_KEY ||
+      env?.OPENCODE_API_KEY)
+  ) {
     const llmScript = await generateScriptWithOpenAI(env, {
       brief,
       styleModule: styleDir.module.id,
       targetSeconds,
       fetchImpl,
+      diagnostics: scriptDiagnostics,
     });
     if (llmScript?.scenes?.length >= 2) {
       resolvedPresetScenes = llmScript.scenes;
@@ -680,7 +689,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
       }
     }
   }
-  if (productAssetPath && env?.OPENAI_API_KEY) {
+  if (productAssetPath && (env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY)) {
     try {
       const signedProd = await db.storage
         .from('generation-references')
@@ -735,6 +744,8 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     aspectRatio,
     targetSeconds,
     usedPresetScenes: Boolean(resolvedPresetScenes),
+    ...(scriptProvider ? { scriptProvider } : {}),
+    ...(!resolvedPresetScenes && scriptDiagnostics.length ? { scriptDiagnostics } : {}),
     availableSeconds: seconds.available,
   };
 }
