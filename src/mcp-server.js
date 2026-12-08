@@ -668,7 +668,8 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
   const scriptDiagnostics = [];
   if (
     !resolvedPresetScenes &&
-    (env?.OPENAI_API_KEY ||
+    (env?.GEMINI_API_KEY ||
+      env?.OPENAI_API_KEY ||
       env?.REFERENCE_OPENAI_KEY ||
       env?.EDITORIAL_ASTRA_API_KEY ||
       env?.REFERENCE_FLASH_KEY ||
@@ -689,7 +690,10 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
       }
     }
   }
-  if (productAssetPath && (env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY)) {
+  if (
+    productAssetPath &&
+    (env?.GEMINI_API_KEY || env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY)
+  ) {
     try {
       const signedProd = await db.storage
         .from('generation-references')

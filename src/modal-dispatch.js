@@ -96,12 +96,13 @@ export async function generateScriptWithOpenAI(
   env,
   { brief, styleModule = 'ugc_realista', targetSeconds = 35, fetchImpl = fetch, diagnostics = null } = {},
 ) {
+  const geminiKey = String(env?.GEMINI_API_KEY || '').trim();
   const openaiKey = String(
     env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY || '',
   ).trim();
   const zenKey = String(env?.OPENCODE_API_KEY || env?.REFERENCE_FLASH_KEY || '').trim();
   const cleanBrief = String(brief || '').trim();
-  if ((!openaiKey && !zenKey) || !cleanBrief) return null;
+  if ((!geminiKey && !openaiKey && !zenKey) || !cleanBrief) return null;
 
   const sceneCount = Math.max(2, Math.min(12, Math.round(Number(targetSeconds || 35) / 5.5)));
   const styleDesc = STYLE_DIRECTIVES[styleModule] || STYLE_DIRECTIVES.ugc_realista;
@@ -110,6 +111,25 @@ export async function generateScriptWithOpenAI(
   const userPrompt = `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida). Devuelve únicamente un objeto JSON válido.`;
 
   const providers = [];
+  if (geminiKey) {
+    const geminiModel = String(env?.GEMINI_SCRIPT_MODEL || 'gemini-2.5-flash').trim();
+    providers.push({
+      name: 'gemini_flash',
+      isGemini: true,
+      url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+      timeoutMs: 22000,
+      headers: { 'content-type': 'application/json' },
+      body: {
+        systemInstruction: { parts: [{ text: sysPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.7,
+          maxOutputTokens: 3200,
+        },
+      },
+    });
+  }
   if (zenKey) {
     providers.push({
       name: 'opencode_zen_flash',
@@ -230,12 +250,17 @@ export async function generateScriptWithOpenAI(
         );
       } else {
         const data = await res.json();
-        content = data?.choices?.[0]?.message?.content || data?.output_text || '';
-        if (!content && Array.isArray(data?.output)) {
-          for (const item of data.output) {
-            for (const part of item?.content || []) {
-              if (typeof part?.text === 'string' && part.text.trim()) {
-                content += part.text;
+        if (prov.isGemini) {
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          content = parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('');
+        } else {
+          content = data?.choices?.[0]?.message?.content || data?.output_text || '';
+          if (!content && Array.isArray(data?.output)) {
+            for (const item of data.output) {
+              for (const part of item?.content || []) {
+                if (typeof part?.text === 'string' && part.text.trim()) {
+                  content += part.text;
+                }
               }
             }
           }
@@ -296,15 +321,83 @@ export async function generateScriptWithOpenAI(
   return null;
 }
 
+function arrayBufferToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function parseLabelOcrJson(content) {
+  const parsed = JSON.parse(stripJsonFences(content));
+  const density = ['none', 'minimal', 'dense'].includes(parsed?.label_density) ? parsed.label_density : 'minimal';
+  const ocrLines = Array.isArray(parsed?.ocr_lines)
+    ? parsed.ocr_lines.map((l) => String(l).trim()).filter(Boolean).slice(0, 12)
+    : [];
+  const promptInjection = String(parsed?.prompt_injection || '').trim().slice(0, 450);
+  return {
+    label_density: density,
+    ocr_lines: ocrLines,
+    prompt_injection: promptInjection,
+  };
+}
+
 export async function analyzeProductLabelWithOpenAI(
   env,
   { productSignedUrl, productHint = '', fetchImpl = fetch } = {},
 ) {
+  const geminiKey = String(env?.GEMINI_API_KEY || '').trim();
   const apiKey = String(
     env?.OPENAI_API_KEY || env?.REFERENCE_OPENAI_KEY || env?.EDITORIAL_ASTRA_API_KEY || '',
   ).trim();
-  if (!apiKey || !productSignedUrl) return null;
+  if ((!geminiKey && !apiKey) || !productSignedUrl) return null;
 
+  const promptText =
+    `Inspect this product packaging photo (hint: ${String(productHint).slice(0, 140)}). ` +
+    'Return ONLY JSON: {"label_density":"none|minimal|dense","ocr_lines":["exact visible text lines in order"],"prompt_injection":"short English description of exact packaging shape, colors, brand name and visible label text to preserve verbatim"}.';
+
+  if (geminiKey) {
+    try {
+      const imgRes = await fetchImpl(productSignedUrl, { signal: AbortSignal.timeout(10000) });
+      if (imgRes.ok) {
+        const mimeType = String(imgRes.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim();
+        const b64 = arrayBufferToBase64(await imgRes.arrayBuffer());
+        const geminiModel = String(env?.GEMINI_VISION_MODEL || 'gemini-2.5-flash').trim();
+        const res = await fetchImpl(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: promptText },
+                    { inlineData: { mimeType, data: b64 } },
+                  ],
+                },
+              ],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 350 },
+            }),
+            signal: AbortSignal.timeout(15000),
+          },
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const content = (data?.candidates?.[0]?.content?.parts || [])
+            .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+            .join('');
+          if (content) return parseLabelOcrJson(content);
+        }
+      }
+    } catch {}
+  }
+
+  if (!apiKey) return null;
   try {
     const res = await fetchImpl('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
@@ -321,12 +414,7 @@ export async function analyzeProductLabelWithOpenAI(
           {
             role: 'user',
             content: [
-              {
-                type: 'text',
-                text:
-                  `Inspect this product packaging photo (hint: ${String(productHint).slice(0, 140)}). ` +
-                  'Return ONLY JSON: {"label_density":"none|minimal|dense","ocr_lines":["exact visible text lines in order"],"prompt_injection":"short English description of exact packaging shape, colors, brand name and visible label text to preserve verbatim"}.',
-              },
+              { type: 'text', text: promptText },
               {
                 type: 'image_url',
                 image_url: { url: productSignedUrl, detail: 'low' },
@@ -341,15 +429,7 @@ export async function analyzeProductLabelWithOpenAI(
     const data = await res.json();
     const content = data?.choices?.[0]?.message?.content;
     if (!content) return null;
-    const parsed = JSON.parse(stripJsonFences(content));
-    const density = ['none', 'minimal', 'dense'].includes(parsed?.label_density) ? parsed.label_density : 'minimal';
-    const ocrLines = Array.isArray(parsed?.ocr_lines) ? parsed.ocr_lines.map((l) => String(l).trim()).filter(Boolean).slice(0, 12) : [];
-    const promptInjection = String(parsed?.prompt_injection || '').trim().slice(0, 450);
-    return {
-      label_density: density,
-      ocr_lines: ocrLines,
-      prompt_injection: promptInjection,
-    };
+    return parseLabelOcrJson(content);
   } catch {
     return null;
   }
