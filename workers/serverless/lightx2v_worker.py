@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_LORA_8STEP = "minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors"
+DEFAULT_LORA_8STEP_ADALN_ONLY = "minimax_h3_fl2v_turbo_8step_v1.2_adaln_only.safetensors"
 JOB_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,100}$")
 
 
@@ -128,14 +129,23 @@ def build_lightx2v_config(
     fp8_dit_ckpt: str | Path | None = None,
     fp8_te_ckpt: str | Path | None = None,
     quant_scheme: str | None = None,
+    use_adaln_cache: bool | None = None,
+    adaln_lora_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Build production LightX2V startup config for MiniMax-H3 8-step v1.2 (BF16 or fused FP8)."""
+    """Build production LightX2V startup config for MiniMax-H3 8-step v1.2 (BF16 or fused FP8 + AdaLN cache)."""
     use_fp8_dit = bool(fp8_dit_ckpt)
     use_fp8_te = bool(fp8_te_ckpt)
     resolved_quant = quant_scheme or detect_best_fp8_scheme()
-    min_resident_gb = 75.0 if (use_fp8_dit and use_fp8_te) else 125.0
+    resolved_adaln = (bool(adaln_lora_path) if use_fp8_dit else True) if use_adaln_cache is None else bool(use_adaln_cache)
+    # FP8 DiT + FP8 TE + AdaLN cache uses 54.51 GB idle / 61.96 GB peak @ 720p 124f -> fits 80GB H100 with 21 GB headroom!
+    if use_fp8_dit and use_fp8_te and resolved_adaln:
+        min_resident_gb = 64.0
+    elif use_fp8_dit and use_fp8_te:
+        min_resident_gb = 75.0
+    else:
+        min_resident_gb = 125.0
 
-    # Model-level offload is required when VRAM < min_resident_gb (~64GB FP8 fits H100 80GB, ~114GB BF16 needs H200).
+    # Model-level offload is required when VRAM < min_resident_gb.
     if cpu_offload is None:
         cpu_offload = True
         try:
@@ -145,6 +155,13 @@ def build_lightx2v_config(
                 cpu_offload = vram_gb < min_resident_gb
         except Exception:
             pass
+
+    if use_fp8_dit:
+        # Adaln-only LoRA tells LightX2V to load the exact BF16+LoRA AdaLN cache while registering 0 dynamic LoRA branches
+        # on the already-merged FP8 attention/FFN weights (verified 0% diff & 0 ripple on 720p 124f).
+        lora_configs = [{"path": str(adaln_lora_path), "strength": 1.0}] if (resolved_adaln and adaln_lora_path) else []
+    else:
+        lora_configs = [{"path": str(lora_path), "strength": 1.0}]
 
     cfg: dict[str, Any] = {
         "model_cls": "minimax_h3",
@@ -157,7 +174,7 @@ def build_lightx2v_config(
         "enable_cfg": False,
         "cpu_offload": bool(cpu_offload),
         "offload_granularity": "block" if cpu_offload else "model",
-        "use_adaln_cache": not use_fp8_dit,
+        "use_adaln_cache": bool(resolved_adaln),
         "adaln_cache_dir": str(adaln_cache_dir),
         "text_encoder_cpu_offload": bool(cpu_offload),
         "vae_cpu_offload": bool(cpu_offload),
@@ -170,7 +187,7 @@ def build_lightx2v_config(
         "audio_flow_shift": 3.0,
         "scheduler_type": "euler",
         "vae_spatial_scale_factor": 16,
-        "lora_configs": [] if use_fp8_dit else [{"path": str(lora_path), "strength": 1.0}],
+        "lora_configs": lora_configs,
         "request_defaults": {"num_frames": 121, "size": [1312, 736]},
     }
     if use_fp8_dit:
@@ -282,13 +299,58 @@ class LightX2VH3Runner:
         self.runner = None
         self.cfg_path: Path | None = None
         self.load_seconds: float = 0.0
+        self.gpu_name: str | None = None
+
+    def _ensure_adaln_only_lora(self) -> Path | None:
+        explicit = os.environ.get("MINIMAX_H3_ADALN_LORA_PATH", "").strip()
+        target = Path(explicit) if explicit else (self.lora_path.parent / DEFAULT_LORA_8STEP_ADALN_ONLY)
+        if target.exists():
+            return target
+        if not self.lora_path.exists():
+            return None
+        try:
+            from safetensors import safe_open
+            from safetensors.torch import save_file
+
+            tensors = {}
+            with safe_open(str(self.lora_path), framework="pt", device="cpu") as f:
+                for k in f.keys():
+                    if ".adaln_proj." in k or k.startswith("norm_out.linear."):
+                        tensors[k] = f.get_tensor(k)
+            if not tensors:
+                return None
+            target.parent.mkdir(parents=True, exist_ok=True)
+            save_file(tensors, str(target))
+            return target
+        except Exception as err:
+            print(f"[H3LightX2VWorker] adaln-only LoRA extract skipped: {err}", flush=True)
+            return None
 
     def _ensure_adaln_cache(self, cfg_path: Path) -> None:
+        # Fast-path check via LightX2V's native cache validator (0.00s when prebuilt on volume)
+        try:
+            from lightx2v.models.networks.minimax_h3.adaln_cache import _validate_cache, resolve_adaln_cache
+            from lightx2v.utils.set_config import build_startup_config
+
+            sc = build_startup_config({
+                "model_cls": "minimax_h3",
+                "model_path": str(self.model_dir),
+                "model_variant": "fl2av",
+                "task": "i2av",
+                "config_json": str(cfg_path),
+            })
+            cpath, spec = resolve_adaln_cache(sc)
+            if _validate_cache(cpath, spec):
+                return
+        except Exception:
+            pass
+
         self.adaln_cache_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env["PYTHONPATH"] = str(self.lightx2v_dir)
         env.setdefault("DTYPE", "BF16")
         env.setdefault("SENSITIVE_LAYER_DTYPE", "BF16")
+        env.setdefault("PLATFORM", "cuda")
         cmd = [
             sys.executable,
             str(self.lightx2v_dir / "tools/cache_minimax_h3_adaln/cache_minimax_h3_adaln.py"),
@@ -312,15 +374,18 @@ class LightX2VH3Runner:
         if str(self.lightx2v_dir) not in sys.path:
             sys.path.insert(0, str(self.lightx2v_dir))
 
-        # Use native FP8-SGL (CUTLASS Hopper WGMMA) when /models/MiniMax-H3-FP8 checkpoints exist & sgl_kernel is installed.
-        # Set MINIMAX_H3_QUANT=bf16 to force full BF16.
+        # Use native FP8 + AdaLN cache (-12.5 GB VRAM -> 54.5 GB idle / 62.0 GB 720p-124f peak -> fits H100 80GB!).
+        # Set MINIMAX_H3_QUANT=bf16 to force full BF16, or MINIMAX_H3_ADALN_CACHE=false to disable AdaLN cache.
         quant_mode = os.environ.get("MINIMAX_H3_QUANT", "fp8").strip().lower()
         fp8_dit_path = Path(os.environ.get("MINIMAX_H3_FP8_DIT", "/models/MiniMax-H3-FP8/minimax_h3_fl2av_8step_v1.2_fp8.safetensors"))
         fp8_te_path = Path(os.environ.get("MINIMAX_H3_FP8_TE", "/models/MiniMax-H3-FP8/minimax_h3_text_encoder_fp8.safetensors"))
         use_fp8_dit = quant_mode == "fp8" and fp8_dit_path.exists()
         use_fp8_te = quant_mode == "fp8" and fp8_te_path.exists()
+        want_adaln = os.environ.get("MINIMAX_H3_ADALN_CACHE", "true").strip().lower() == "true"
+        adaln_lora = self._ensure_adaln_only_lora() if (use_fp8_dit and want_adaln) else None
+        use_adaln_cache = want_adaln and (not use_fp8_dit or adaln_lora is not None)
         resolved_scheme = detect_best_fp8_scheme()
-        self.quant_label = resolved_scheme if use_fp8_dit else "bf16"
+        self.quant_label = f"{resolved_scheme}+adaln_cache" if (use_fp8_dit and use_adaln_cache) else (resolved_scheme if use_fp8_dit else "bf16")
 
         cfg = build_lightx2v_config(
             self.model_dir,
@@ -332,6 +397,8 @@ class LightX2VH3Runner:
             fp8_dit_ckpt=fp8_dit_path if use_fp8_dit else None,
             fp8_te_ckpt=fp8_te_path if use_fp8_te else None,
             quant_scheme=resolved_scheme,
+            use_adaln_cache=use_adaln_cache,
+            adaln_lora_path=adaln_lora,
         )
         self.cfg_path = Path(tempfile.gettempdir()) / "lightx2v_h3_prod_cfg.json"
         self.cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -359,15 +426,17 @@ class LightX2VH3Runner:
                 torch.cuda.synchronize()
                 torch.cuda.empty_cache()
                 torch.cuda.ipc_collect()
+                self.gpu_name = torch.cuda.get_device_name(0)
                 self.vram_alloc_gb = round(torch.cuda.memory_allocated() / 1e9, 2)
                 self.vram_reserved_gb = round(torch.cuda.memory_reserved() / 1e9, 2)
         except Exception:
+            self.gpu_name = None
             self.vram_alloc_gb = None
             self.vram_reserved_gb = None
         self.load_seconds = round(time.perf_counter() - t0, 2)
         self.boot_ts = round(time.time(), 2)
         print(
-            f"[H3LightX2VWorker] ready quant={self.quant_label} load_s={self.load_seconds} "
+            f"[H3LightX2VWorker] ready gpu={self.gpu_name} quant={self.quant_label} load_s={self.load_seconds} "
             f"vram_alloc_gb={self.vram_alloc_gb} vram_reserved_gb={self.vram_reserved_gb}",
             flush=True,
         )

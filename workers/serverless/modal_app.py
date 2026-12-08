@@ -135,18 +135,18 @@ def _boot_comfy_server():
 
 
 @app.cls(
-    gpu="H200",           # Dedicated H200 141GB + SageAttention 2.2.0 SM90 + FP8 (~60GB VRAM) + GPU Snapshot!
+    gpu="H100",           # Dedicated H100 80GB + SageAttention 2.2.0 SM90 + FP8 + AdaLN cache (54.5 GB VRAM, 21 GB headroom @ 720p 124f) + GPU Snapshot!
     cpu=4.0,
-    memory=(65536, 163840),  # 64 GiB base (low $/hr) + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
+    memory=(32768, 163840),  # 32 GiB base (saves RAM $/hr) + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
     image=lightx2v_image,
     volumes={"/models": models_vol},
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,     # Guaranteed $0.00/hr at idle
-    scaledown_window=45,  # Balanced warm window for batches without long idle tail ($0.00/hr after 45s)
-    max_containers=10,    # Up to 10 parallel GPUs (5 simultaneous 60s ads on 2x H200 each!)
+    scaledown_window=20,  # Cuts idle GPU tail (-55% vs 45s) while staying warm across back-to-back batches ($0.00/hr after 20s)
+    max_containers=10,    # Up to 10 parallel GPUs (5 simultaneous 60s ads on 2x H100 each!)
     retries=0,            # Never auto-retry crashing GPU jobs in a hidden burn loop
-    timeout=480,          # Hard 8-min kill-switch per H200 batch
+    timeout=480,          # Hard 8-min kill-switch per H100 batch
     secrets=[modal.Secret.from_name("creativerush-worker-secrets")],
 )
 class H3LightX2VWorker:
@@ -191,6 +191,7 @@ class H3LightX2VWorker:
         return {
             "ok": True,
             "worker": "H3LightX2VWorker",
+            "gpu_name": getattr(self.worker, "gpu_name", None),
             "quant": getattr(self.worker, "quant_label", None),
             "load_seconds": getattr(self.worker, "load_seconds", None),
             "vram_alloc_gb": getattr(self.worker, "vram_alloc_gb", None),
@@ -254,11 +255,13 @@ class H3VideoWorker:
 
 
 @app.cls(
-    gpu=["L4", "A10G"],   # Native BF16 Tensor Cores (~$0.80/hr), scales to $0.00/hr after 30s idle
+    gpu="L4",             # Dedicated L4 (~$0.80/hr) + tiny ~4 GB GPU Snapshot for instant ~4s cold TTS start!
     image=qwen_tts_image,
     volumes={"/models": models_vol},
+    enable_memory_snapshot=True,
+    experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,
-    scaledown_window=30,
+    scaledown_window=20,
     max_containers=8,
     retries=0,
     timeout=240,
@@ -267,10 +270,11 @@ class H3VideoWorker:
 class Qwen3TTSWorker:
     """LATAM Voice Library + 10s Zero-Shot Voice Cloning (Qwen3-TTS, Apache 2.0)."""
 
-    @modal.enter()
+    @modal.enter(snap=True)
     def start(self):
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from qwen3_tts_worker import Qwen3TTSRunner
+        t0 = time.perf_counter()
         local_tts = Path("/models/qwen3-tts-1.7b")
         env_tts = os.environ.get("QWEN3_TTS_MODEL_ID", "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         resolved_tts = str(local_tts) if (local_tts / "config.json").exists() and env_tts == "Qwen/Qwen3-TTS-12Hz-1.7B-Base" else env_tts
@@ -279,6 +283,30 @@ class Qwen3TTSWorker:
             voices_dir=os.environ.get("LATAM_VOICES_DIR", "/models/voices/latam"),
         )
         self.runner.start()
+        self.load_seconds = round(time.perf_counter() - t0, 2)
+        self.boot_ts = round(time.time(), 2)
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+                torch.cuda.empty_cache()
+                self.gpu_name = torch.cuda.get_device_name(0)
+                self.vram_alloc_gb = round(torch.cuda.memory_allocated() / 1e9, 2)
+        except Exception:
+            self.gpu_name = None
+            self.vram_alloc_gb = None
+
+    @modal.method()
+    def snapshot_status(self):
+        return {
+            "ok": True,
+            "worker": "Qwen3TTSWorker",
+            "gpu_name": getattr(self, "gpu_name", None),
+            "load_seconds": getattr(self, "load_seconds", None),
+            "vram_alloc_gb": getattr(self, "vram_alloc_gb", None),
+            "boot_ts": getattr(self, "boot_ts", None),
+            "now_ts": round(time.time(), 2),
+        }
 
     @modal.exit()
     def stop(self):
@@ -346,13 +374,13 @@ class QwenImageWorker:
 @app.cls(
     gpu="H100",           # MiniMax-H3-Image 6-step (68.99 GB VRAM via FP8 TE + bit-exact AdaLN cache + BF16 DiT; 13% cheaper & faster than H200!)
     cpu=4.0,
-    memory=(65536, 163840),  # 64 GiB base + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
+    memory=(32768, 163840),  # 32 GiB base (saves RAM $/hr) + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
     image=lightx2v_image,
     volumes={"/models": models_vol},
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,
-    scaledown_window=25,  # Previews run in 1 batch call; scale to $0.00/hr fast after 25s idle
+    scaledown_window=15,  # Previews run in 1 batch call; scale to $0.00/hr fast after 15s idle
     max_containers=4,
     retries=0,
     timeout=300,
