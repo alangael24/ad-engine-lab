@@ -28,6 +28,12 @@ import {
   enforcePlaybookPromptGuards,
   getConceptPlaybook,
 } from './concept-playbooks.js';
+import {
+  BLUEPRINT_VERSION,
+  buildReferenceBlueprint,
+  toScriptEngineDirective,
+  toStoryboardDirectorDirective,
+} from './reference-blueprint.js';
 
 export const BANNED_CLICHE_PATTERNS = Object.freeze([
   { id: 'solucion_integral', re: /\bsoluci[oó]n\s+integral\b/i, label: '"solución integral"' },
@@ -225,11 +231,12 @@ export function scoreScriptQuality(
 }
 
 /**
- * Compute optimal scene count given target duration and optional format pace.
+ * Compute optimal scene count given target duration and optional format or reference pace.
  */
-export function resolveTargetSceneCount({ targetSeconds = 45, formatId = null } = {}) {
+export function resolveTargetSceneCount({ targetSeconds = 45, formatId = null, referenceBlueprint = null } = {}) {
   const fmt = formatId ? getAdFormatById(formatId) : null;
-  const pace = Number(fmt?.avgCutSeconds || 2.95);
+  const refPace = Number(referenceBlueprint?.pacingDNA?.avgShotSeconds || referenceBlueprint?.pacing?.avgShotSeconds || 0);
+  const pace = refPace >= 1.0 && refPace <= 8.0 ? refPace : Number(fmt?.avgCutSeconds || 2.95);
   const secs = Math.max(15, Math.min(180, Number(targetSeconds || 45)));
   return Math.max(5, Math.min(20, Math.round(secs / pace)));
 }
@@ -245,17 +252,32 @@ export function buildCopywriterSystemPrompt({
   targetSeconds = 45,
   referenceBlueprint = null,
 } = {}) {
-  const fmt = formatId ? getAdFormatById(formatId) : null;
+  const normalizedBp =
+    referenceBlueprint && typeof referenceBlueprint === 'object'
+      ? referenceBlueprint.version === BLUEPRINT_VERSION
+        ? referenceBlueprint
+        : buildReferenceBlueprint(referenceBlueprint)
+      : null;
+  const effectiveFormatId = formatId || normalizedBp?.scriptDNA?.matchedFormatId || null;
+  const fmt = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
   const playbook = getConceptPlaybook(styleModule);
-  const sceneCount = resolveTargetSceneCount({ targetSeconds, formatId });
-  const pace = Number(fmt?.avgCutSeconds || 2.95);
+  const sceneCount = resolveTargetSceneCount({
+    targetSeconds,
+    formatId: effectiveFormatId,
+    referenceBlueprint: normalizedBp,
+  });
+  const pace = Number(normalizedBp?.pacingDNA?.avgShotSeconds || fmt?.avgCutSeconds || 2.95);
+  const wordHint =
+    normalizedBp?.pacingDNA?.wordsPerShot && normalizedBp.pacingDNA.wordsPerShot > 0
+      ? ` (~${normalizedBp.pacingDNA.wordsPerShot} palabras por corte según el WPM de la referencia)`
+      : '';
 
   const lines = [
     'Eres el mejor copywriter de respuesta directa de e-commerce y Reels/TikTok en México y LATAM.',
     'Tu ÚNICA obsesión en este paso es escribir un GUION HABLADO adictivo, humano, visual y persuasivo que suene 100% a creador real o mini-documental viral — JAMÁS a locutor de radio ni folleto corporativo.',
     '',
     'REGLAS INQUEBRANTABLES DE COPY:',
-    `1. RITMO VIRAL REAL: escribe EXACTAMENTE ${sceneCount} cortes (~${pace}s por corte para ~${targetSeconds}s totales). Cada corte debe tener entre 6 y 12 palabras habladas (máximo absoluto 14). Si una idea es larga, divídela en dos cortes consecutivos con tensión.`,
+    `1. RITMO VIRAL REAL: escribe EXACTAMENTE ${sceneCount} cortes (~${pace}s por corte para ~${targetSeconds}s totales). Cada corte debe tener entre 6 y 12 palabras habladas (máximo absoluto 14)${wordHint}. Si una idea es larga, divídela en dos cortes consecutivos con tensión.`,
     '2. HOOK LETAL (Escena 1, 0–3 s): frena el scroll al instante con pregunta de curiosity-gap, verdad contrarian, confesión cruda o prueba visual inmediata. PROHIBIDO abrir con saludos ("Hola amigos", "Bienvenidos", "Hoy te quiero presentar").',
     '3. HABLA COMO PERSONA REAL EN MÉXICO/LATAM: frases cortas, concretas, sensoriales y cotidianas. Traduce beneficios en imágenes físicas reales (lo que ves, tocas o sientes), nunca en adjetivos vacíos.',
     '4. CERO CLICHÉS PROHIBIDOS: jamás uses "solución integral", "revolucionario", "innovador", "de la más alta calidad", "transforma tu vida", "no esperes más", "pide el tuyo hoy", "descubre el poder" ni deletrees dominios ("punto com", "punto eme equis").',
@@ -275,15 +297,10 @@ export function buildCopywriterSystemPrompt({
     lines.push('', `REGLAS NARRATIVAS DEL PLAYBOOK VISUAL (${playbook.name}):`, playbook.scriptRules);
   }
 
-  if (referenceBlueprint && typeof referenceBlueprint === 'object') {
-    const refBits = [];
-    if (referenceBlueprint.hook) refBits.push(`Hook de referencia: ${referenceBlueprint.hook}`);
-    if (referenceBlueprint.style) refBits.push(`Estilo observado: ${referenceBlueprint.style}`);
-    if (referenceBlueprint.pacing?.avgShotSeconds) {
-      refBits.push(`Ritmo de referencia: ~${referenceBlueprint.pacing.avgShotSeconds}s por corte`);
-    }
-    if (refBits.length) {
-      lines.push('', 'ADN DE VIDEO DE REFERENCIA A CLONAR (adapta 100% al producto del cliente):', ...refBits);
+  if (normalizedBp) {
+    const bpDirective = toScriptEngineDirective(normalizedBp, { targetSeconds });
+    if (bpDirective) {
+      lines.push('', bpDirective);
     }
   }
 
@@ -298,9 +315,18 @@ export function buildStoryboardDirectorPrompt({
   styleModule = 'ugc_realista',
   formatId = null,
   styleDesc = '',
+  referenceBlueprint = null,
 } = {}) {
-  const fmt = formatId ? getAdFormatById(formatId) : null;
+  const normalizedBp =
+    referenceBlueprint && typeof referenceBlueprint === 'object'
+      ? referenceBlueprint.version === BLUEPRINT_VERSION
+        ? referenceBlueprint
+        : buildReferenceBlueprint(referenceBlueprint)
+      : null;
+  const effectiveFormatId = formatId || normalizedBp?.scriptDNA?.matchedFormatId || null;
+  const fmt = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
   const playbook = getConceptPlaybook(styleModule);
+  const refVisualDirective = normalizedBp ? toStoryboardDirectorDirective(normalizedBp) : '';
 
   const lines = [
     'You are an award-winning Commercial Director of Photography for vertical 9:16 social video ads.',
@@ -315,6 +341,7 @@ export function buildStoryboardDirectorPrompt({
     styleDesc ? `6. Base visual look: ${styleDesc}` : '',
     fmt?.visualDirection ? `7. Format visual signature (${fmt.name}): ${fmt.visualDirection}` : '',
     fmt?.motionDirection ? `8. Format camera motion feel: ${fmt.motionDirection}` : '',
+    refVisualDirective ? `\n${refVisualDirective}` : '',
     playbook ? `\nMANDATORY PLAYBOOK VISUAL INVARIANTS (${playbook.name}):\n${playbook.scriptRules}` : '',
     '',
     'Return ONLY valid JSON without markdown:',
@@ -351,12 +378,28 @@ export function buildBlueprintTemplateScript({
   formatId = 'ugc_pas_confession',
   styleModule = null,
   targetSeconds = 45,
+  referenceBlueprint = null,
 } = {}) {
-  const fmt = getAdFormatById(formatId) || getAdFormatById('ugc_pas_confession');
-  const resolvedStyle = styleModule || fmt.recommendedStyleModule || 'ugc_realista';
+  const normalizedBp =
+    referenceBlueprint && typeof referenceBlueprint === 'object'
+      ? referenceBlueprint.version === BLUEPRINT_VERSION
+        ? referenceBlueprint
+        : buildReferenceBlueprint(referenceBlueprint)
+      : null;
+  const resolvedFormatId = formatId || normalizedBp?.scriptDNA?.matchedFormatId || 'ugc_pas_confession';
+  const fmt = getAdFormatById(resolvedFormatId) || getAdFormatById('ugc_pas_confession');
+  const resolvedStyle =
+    styleModule ||
+    normalizedBp?.visualDNA?.recommendedStyleModule ||
+    fmt.recommendedStyleModule ||
+    'ugc_realista';
   const playbook = getConceptPlaybook(resolvedStyle);
   const { subject } = extractBriefHints(brief);
-  const targetCount = resolveTargetSceneCount({ targetSeconds, formatId: fmt.id });
+  const targetCount = resolveTargetSceneCount({
+    targetSeconds,
+    formatId: fmt.id,
+    referenceBlueprint: normalizedBp,
+  });
   const baseBeats = fmt.beatBlueprint || [];
 
   const fillTemplate = (tpl) =>
@@ -521,13 +564,16 @@ export function buildBlueprintTemplateScript({
     adFormatName: fmt.name,
     scriptFramework: fmt.scriptFramework,
     styleModule: resolvedStyle,
-    editingStyle: fmt.recommendedEditingStyle,
+    editingStyle: normalizedBp?.editingProfile?.presetId || fmt.recommendedEditingStyle,
     voiceId: fmt.recommendedVoice,
     hookBanner: hookVariants[0].hookBanner,
-    angleSummary: `Plantilla estructurada de ${fmt.name} (${fmt.scriptFramework}) lista para personalizar.`,
+    angleSummary: normalizedBp
+      ? `Plantilla clonada del ADN de referencia → ${fmt.name} (${fmt.scriptFramework}).`
+      : `Plantilla estructurada de ${fmt.name} (${fmt.scriptFramework}) lista para personalizar.`,
     hookVariants,
     scenes: guarded,
     quality,
+    ...(normalizedBp ? { referenceBlueprint: normalizedBp } : {}),
   };
 }
 
@@ -573,12 +619,8 @@ export function buildEnhancedSinglePassSystemPrompt({
     if (directive) parts.push(directive);
   }
   if (referenceBlueprint && typeof referenceBlueprint === 'object') {
-    const refLines = [];
-    if (referenceBlueprint.hook) refLines.push(`Hook original: ${referenceBlueprint.hook}`);
-    if (referenceBlueprint.pacing?.avgShotSeconds) {
-      refLines.push(`Ritmo de corte observado: ~${referenceBlueprint.pacing.avgShotSeconds}s`);
-    }
-    if (refLines.length) parts.push(`REFERENCIA A REPLICAR:\n${refLines.join('\n')}`);
+    const bpDirective = toScriptEngineDirective(referenceBlueprint, { targetSeconds });
+    if (bpDirective) parts.push(bpDirective);
   }
   parts.push(
     'CALIDAD OBLIGATORIA: incluye también `"hookVariants"` con 3 hooks alternativos (`curiosity_gap`, `pain_contrarian`, `direct_proof`) de 6-12 palabras cada uno. CERO saludos genéricos ni frases de radio.',

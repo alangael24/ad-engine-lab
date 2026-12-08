@@ -10,6 +10,7 @@ import { ensureServerlessWorkerHeartbeat, productionAccess, productionError, pub
 import { secondsBalance } from './video-packages.js';
 import { listPublicStyleModules, resolveStyleDirection } from './style-modules.js';
 import { getAdFormatById } from './ad-formats.js';
+import { buildReferenceBlueprint } from './reference-blueprint.js';
 import {
   canStartStoryboardPreview,
   createStoryboardPreviewState,
@@ -81,6 +82,63 @@ export async function getStudioPreview(context) {
   }
 }
 
+async function resolveIncomingReferenceBlueprint(db, userId, body) {
+  if (body?.referenceBlueprint && typeof body.referenceBlueprint === 'object') {
+    return buildReferenceBlueprint(body.referenceBlueprint, {
+      transcript: body.referenceTranscript || null,
+      cutTimestamps: body.cutTimestamps ?? null,
+      durationSec: body.referenceDurationSec ?? null,
+    });
+  }
+  if (body?.referenceAnalysis && typeof body.referenceAnalysis === 'object') {
+    return buildReferenceBlueprint(body.referenceAnalysis, {
+      transcript: body.referenceTranscript || body.referenceAnalysis?.transcript || null,
+      cutTimestamps: body.cutTimestamps ?? null,
+      durationSec: body.referenceDurationSec ?? null,
+    });
+  }
+  const refAnalysisId = String(body?.referenceAnalysisId || '').trim();
+  if (UUID.test(refAnalysisId)) {
+    try {
+      const rowRes = await db
+        .from('studio_reference_analyses')
+        .select('result,transcript,source,status')
+        .eq('id', refAnalysisId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (rowRes?.data?.result) {
+        return buildReferenceBlueprint(rowRes.data.result, {
+          transcript: rowRes.data.transcript || null,
+          source: rowRes.data.source || null,
+          durationSec: rowRes.data.source?.duration ?? null,
+        });
+      }
+    } catch {}
+  }
+  const refProjectId = String(body?.referenceProjectId || '').trim();
+  if (UUID.test(refProjectId)) {
+    try {
+      const rowRes = await db
+        .from('studio_reference_analyses')
+        .select('result,transcript,source,status')
+        .eq('project_id', refProjectId)
+        .eq('user_id', userId)
+        .eq('status', 'completed')
+        .order('created_at', { ascending: false })
+        .limit(1);
+      const latest = rowRes?.data?.[0];
+      if (latest?.result) {
+        return buildReferenceBlueprint(latest.result, {
+          transcript: latest.transcript || null,
+          source: latest.source || null,
+          durationSec: latest.source?.duration ?? null,
+        });
+      }
+    } catch {}
+  }
+  return null;
+}
+
 export async function postStudioPreview(context) {
   try {
     const { db, user } = await authContext(context);
@@ -93,10 +151,36 @@ export async function postStudioPreview(context) {
       const brief = String(body.brief || '').trim();
       if (!brief) throw Object.assign(new Error('PRODUCTION_INVALID'), { code: 'PRODUCTION_INVALID' });
       const newProjectId = UUID.test(body.projectId || '') ? body.projectId : crypto.randomUUID();
-      const adFormat = body.adFormatId ? getAdFormatById(body.adFormatId) : null;
-      const requestedStyleModule = body.styleModule || adFormat?.recommendedStyleModule || null;
-      const styleDir = resolveStyleDirection({ moduleId: requestedStyleModule });
-      const editingStyle = String(body.editingStyle || adFormat?.recommendedEditingStyle || '').trim() || null;
+      const referenceBlueprint = await resolveIncomingReferenceBlueprint(db, user.id, body);
+      const effectiveFormatId = body.adFormatId || referenceBlueprint?.scriptDNA?.matchedFormatId || null;
+      const adFormat = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
+      const requestedStyleModule =
+        body.styleModule ||
+        referenceBlueprint?.visualDNA?.recommendedStyleModule ||
+        adFormat?.recommendedStyleModule ||
+        null;
+      const editingStyle =
+        String(
+          body.editingStyle ||
+            referenceBlueprint?.editingProfile?.presetId ||
+            adFormat?.recommendedEditingStyle ||
+            '',
+        ).trim() || null;
+      const styleDir = resolveStyleDirection({
+        moduleId: requestedStyleModule,
+        editingStyleId: editingStyle,
+        referenceAnalysis: referenceBlueprint
+          ? {
+              editingProfile: referenceBlueprint.editingProfile,
+              beats: (referenceBlueprint.scriptDNA?.beatSequence || []).map((b) => ({
+                id: b.id,
+                transition: b.transition,
+                observedFrom: b.observedFrom,
+                observedTo: b.observedTo,
+              })),
+            }
+          : null,
+      });
       const title = brief.slice(0, 64);
       const initialPreview = {
         version: 1,
@@ -105,6 +189,7 @@ export async function postStudioPreview(context) {
         styleModule: styleDir.module.id,
         adFormatId: adFormat?.id || null,
         editingStyle,
+        ...(referenceBlueprint ? { referenceBlueprint } : {}),
         voiceId: String(body.voiceId || adFormat?.recommendedVoice || styleDir.module.defaultVoiceId),
         aspectRatio: String(body.aspectRatio || '9:16'),
         targetSeconds: Number(body.targetSeconds || 35),
@@ -125,6 +210,7 @@ export async function postStudioPreview(context) {
             styleModule: styleDir.module.id,
             adFormatId: adFormat?.id || null,
             editingStyle,
+            ...(referenceBlueprint ? { referenceBlueprint, editingProfile: referenceBlueprint.editingProfile } : {}),
             aspectRatio: initialPreview.aspectRatio,
             storyboardPreview: initialPreview,
           },
@@ -150,6 +236,7 @@ export async function postStudioPreview(context) {
               styleModule: styleDir.module.id,
               adFormatId: adFormat?.id || null,
               hookAngle: body.hookAngle || null,
+              referenceBlueprint,
               targetSeconds: initialPreview.targetSeconds,
             })
           : Promise.resolve(null),
@@ -176,6 +263,9 @@ export async function postStudioPreview(context) {
         styleModule: styleDir.module.id,
         ...(adFormat ? { adFormatId: adFormat.id } : {}),
         ...(editingStyle ? { editingStyle } : {}),
+        ...(referenceBlueprint
+          ? { referenceBlueprint, editingProfile: referenceBlueprint.editingProfile }
+          : {}),
         voiceId: initialPreview.voiceId,
         aspectRatio: initialPreview.aspectRatio,
         targetSeconds: initialPreview.targetSeconds,
@@ -184,6 +274,7 @@ export async function postStudioPreview(context) {
         ...(productLabelAnalysis ? { productLabelAnalysis } : {}),
         productAssetPath: body.productAssetPath || null,
         referenceVideoPath: body.referenceVideoPath || null,
+        referenceUrl: body.referenceUrl || null,
         customVoicePath: body.customVoicePath || null,
         customVoiceRefText: body.customVoiceRefText || '',
       });

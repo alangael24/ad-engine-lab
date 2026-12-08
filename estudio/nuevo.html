@@ -124,6 +124,63 @@
           Puedes describir <strong>cualquier estilo visual</strong> o pegar un guion de hasta 3 min · Vista previa con voz <strong>gratis</strong> antes de gastar tu plan.
         </p>
 
+        <!-- Reference Blueprint v2 DNA Summary Card (appears automatically when a reference video or ad link is attached) -->
+        <section
+          id="refBlueprintCard"
+          hidden
+          style="
+            width: 100%;
+            margin: 2px auto 0;
+            background: rgba(16, 17, 22, 0.94);
+            border: 1px solid rgba(200, 243, 69, 0.28);
+            border-radius: 16px;
+            padding: 14px 16px;
+            text-align: left;
+          "
+        >
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:13.5px;color:#fff;" id="refBpTitle">🧬 ADN de referencia listo para clonar</strong>
+              <span
+                id="refBpSourceBadge"
+                style="font-family:'Geist Mono',monospace;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(200,243,69,0.12);color:#c8f345;border:1px solid rgba(200,243,69,0.3);"
+              >Referencia</span>
+            </div>
+            <button
+              type="button"
+              id="btnClearRefBp"
+              style="background:transparent;border:0;color:#9b9da8;cursor:pointer;font-size:12.5px;"
+            >Quitar referencia ×</button>
+          </div>
+
+          <div
+            id="refBpGrid"
+            style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px;"
+          >
+            <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:8px 10px;">
+              <div style="font-family:'Geist Mono',monospace;font-size:10px;color:#9b9da8;text-transform:uppercase;margin-bottom:3px;">⏱ Ritmo y cortes</div>
+              <div id="refBpPacing" style="font-size:12px;color:#f5f5f7;line-height:1.35;">Detectando cortes exactos…</div>
+            </div>
+            <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:8px 10px;">
+              <div style="font-family:'Geist Mono',monospace;font-size:10px;color:#9b9da8;text-transform:uppercase;margin-bottom:3px;">✂️ Edición y subs</div>
+              <div id="refBpEditing" style="font-size:12px;color:#f5f5f7;line-height:1.35;">Clona subtítulos, color y música</div>
+            </div>
+            <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:8px 10px;">
+              <div style="font-family:'Geist Mono',monospace;font-size:10px;color:#9b9da8;text-transform:uppercase;margin-bottom:3px;">🧠 Fórmula de guion</div>
+              <div id="refBpScript" style="font-size:12px;color:#f5f5f7;line-height:1.35;">Hook + beats adaptados a tu producto</div>
+            </div>
+            <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:8px 10px;">
+              <div style="font-family:'Geist Mono',monospace;font-size:10px;color:#9b9da8;text-transform:uppercase;margin-bottom:3px;">🎬 Estilo visual</div>
+              <div id="refBpVisual" style="font-size:12px;color:#f5f5f7;line-height:1.35;">Encuadre, luz y entrada de producto</div>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:#9b9da8;">
+            <span id="refBpStatusNote">Clonaremos la velocidad, estilo de edición y estructura narrativa para tu producto.</span>
+            <button type="button" class="cr-tbtn" id="btnRefCloneScript">✨ Clonar guion + 3 hooks</button>
+          </div>
+        </section>
+
         <!-- Optional Inline Script Lab & Hook Lab Panel (0 GPU cost before preview) -->
         <section
           id="scriptLabPanel"

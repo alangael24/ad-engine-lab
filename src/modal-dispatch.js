@@ -25,6 +25,7 @@ import {
   resolveTargetSceneCount,
   scoreScriptQuality,
 } from './script-engine-v2.js';
+import { BLUEPRINT_VERSION, buildReferenceBlueprint } from './reference-blueprint.js';
 
 const STYLE_DIRECTIVES = {
   ugc_realista: 'Single full-frame 9:16 shot, authentic Latin American handheld TikTok UGC filmed on iPhone in warm natural daylight, relatable creator speaking naturally, clean real product packaging.',
@@ -342,9 +343,25 @@ export async function generateScriptWithOpenAI(
   const cleanBrief = String(brief || '').trim();
   if (!cleanBrief) return null;
 
-  const format = adFormatId ? getAdFormatById(adFormatId) : null;
-  const effectiveStyle = styleModule || format?.recommendedStyleModule || 'ugc_realista';
-  const sceneCount = resolveTargetSceneCount({ targetSeconds, formatId: format?.id || null });
+  const normalizedBlueprint =
+    referenceBlueprint && typeof referenceBlueprint === 'object'
+      ? referenceBlueprint.version === BLUEPRINT_VERSION
+        ? referenceBlueprint
+        : buildReferenceBlueprint(referenceBlueprint)
+      : null;
+
+  const effectiveFormatId = adFormatId || normalizedBlueprint?.scriptDNA?.matchedFormatId || null;
+  const format = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
+  const effectiveStyle =
+    styleModule ||
+    normalizedBlueprint?.visualDNA?.recommendedStyleModule ||
+    format?.recommendedStyleModule ||
+    'ugc_realista';
+  const sceneCount = resolveTargetSceneCount({
+    targetSeconds,
+    formatId: format?.id || null,
+    referenceBlueprint: normalizedBlueprint,
+  });
   const styleDesc = STYLE_DIRECTIVES[effectiveStyle] || STYLE_DIRECTIVES.ugc_realista;
   const playbook = getConceptPlaybook(effectiveStyle);
 
@@ -353,12 +370,15 @@ export async function generateScriptWithOpenAI(
     styleModule: effectiveStyle,
     formatId: format?.id || null,
     targetSeconds,
-    referenceBlueprint,
+    referenceBlueprint: normalizedBlueprint,
   });
   const copyUserPrompt = [
     `Brief del cliente: ${cleanBrief.slice(0, 2200)}`,
     `Estilo visual destino: ${effectiveStyle}`,
     format ? `Formato E-commerce: ${format.name} (${format.scriptFramework})` : '',
+    normalizedBlueprint
+      ? `Clonando ADN de referencia: ritmo ~${normalizedBlueprint.pacingDNA.avgShotSeconds}s/corte, hook ${normalizedBlueprint.scriptDNA.hookFormula}, secuencia ${normalizedBlueprint.scriptDNA.roleSequence.join(' → ')}.`
+      : '',
     `Escribe exactamente ${sceneCount} cortes ágiles para ~${targetSeconds} segundos + 3 variantes de hook en hookVariants. Devuelve SOLO JSON válido.`,
   ]
     .filter(Boolean)
@@ -467,6 +487,7 @@ export async function generateScriptWithOpenAI(
       styleModule: effectiveStyle,
       formatId: format?.id || null,
       styleDesc,
+      referenceBlueprint: normalizedBlueprint,
     });
     const dirUserPrompt = [
       `Client brief: ${cleanBrief.slice(0, 1200)}`,
@@ -524,15 +545,16 @@ export async function generateScriptWithOpenAI(
     provider: stage1.provider,
     adFormatId: format?.id || null,
     adFormatName: format?.name || null,
-    scriptFramework: format?.scriptFramework || null,
+    scriptFramework: normalizedBlueprint?.scriptDNA?.persuasionFramework || format?.scriptFramework || null,
     styleModule: effectiveStyle,
-    editingStyle: format?.recommendedEditingStyle || null,
+    editingStyle: normalizedBlueprint?.editingProfile?.presetId || format?.recommendedEditingStyle || null,
     voiceId: format?.recommendedVoice || null,
     hookBanner,
     angleSummary,
     hookVariants,
     quality,
     scenes: guardedScenes,
+    ...(normalizedBlueprint ? { referenceBlueprint: normalizedBlueprint } : {}),
   };
 
   if (hookAngle) {
@@ -559,15 +581,26 @@ export async function generateScriptLab(
   } = {},
 ) {
   const diagnostics = [];
-  const format = adFormatId ? getAdFormatById(adFormatId) : null;
-  const resolvedStyle = styleModule || format?.recommendedStyleModule || 'ugc_realista';
+  const normalizedBlueprint =
+    referenceBlueprint && typeof referenceBlueprint === 'object'
+      ? referenceBlueprint.version === BLUEPRINT_VERSION
+        ? referenceBlueprint
+        : buildReferenceBlueprint(referenceBlueprint)
+      : null;
+  const effectiveFormatId = adFormatId || normalizedBlueprint?.scriptDNA?.matchedFormatId || null;
+  const format = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
+  const resolvedStyle =
+    styleModule ||
+    normalizedBlueprint?.visualDNA?.recommendedStyleModule ||
+    format?.recommendedStyleModule ||
+    'ugc_realista';
 
   const llmResult = await generateScriptWithOpenAI(env, {
     brief,
     styleModule: resolvedStyle,
     adFormatId: format?.id || null,
     hookAngle,
-    referenceBlueprint,
+    referenceBlueprint: normalizedBlueprint,
     targetSeconds,
     fetchImpl,
     diagnostics,
@@ -581,6 +614,7 @@ export async function generateScriptLab(
     formatId: format?.id || 'ugc_pas_confession',
     styleModule: resolvedStyle,
     targetSeconds,
+    referenceBlueprint: normalizedBlueprint,
   });
   if (hookAngle) {
     fallback = applyHookVariant(fallback, hookAngle);

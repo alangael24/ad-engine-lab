@@ -10,14 +10,75 @@
  *                    editable format blueprint if external LLM providers are depleted).
  */
 import { getAuthenticatedUser, getBearerToken, getSupabaseAdmin, json } from '../../src/backend.js';
-import { readJson } from '../../src/generations.js';
+import { readJson, UUID } from '../../src/generations.js';
 import { generateScriptLab } from '../../src/modal-dispatch.js';
+import { buildReferenceBlueprint } from '../../src/reference-blueprint.js';
 import {
   HOOK_ANGLE_META,
   applyHookVariant,
   buildBlueprintTemplateScript,
   scoreScriptQuality,
 } from '../../src/script-engine-v2.js';
+
+async function resolveScriptLabBlueprint(body, { db = null, userId = null } = {}) {
+  if (body?.referenceBlueprint && typeof body.referenceBlueprint === 'object') {
+    return buildReferenceBlueprint(body.referenceBlueprint, {
+      transcript: body.referenceTranscript || null,
+      cutTimestamps: body.cutTimestamps ?? null,
+      durationSec: body.referenceDurationSec ?? null,
+    });
+  }
+  if (body?.referenceAnalysis && typeof body.referenceAnalysis === 'object') {
+    return buildReferenceBlueprint(body.referenceAnalysis, {
+      transcript: body.referenceTranscript || body.referenceAnalysis?.transcript || null,
+      cutTimestamps: body.cutTimestamps ?? null,
+      durationSec: body.referenceDurationSec ?? null,
+    });
+  }
+  if (!db || !userId) return null;
+
+  const refAnalysisId = String(body?.referenceAnalysisId || '').trim();
+  if (UUID.test(refAnalysisId)) {
+    try {
+      const res = await db
+        .from('studio_reference_analyses')
+        .select('result,transcript,source')
+        .eq('id', refAnalysisId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (res?.data?.result) {
+        return buildReferenceBlueprint(res.data.result, {
+          transcript: res.data.transcript || null,
+          source: res.data.source || null,
+          durationSec: res.data.source?.duration ?? null,
+        });
+      }
+    } catch {}
+  }
+
+  const projectId = String(body?.projectId || '').trim();
+  if (UUID.test(projectId)) {
+    try {
+      const res = await db
+        .from('studio_reference_analyses')
+        .select('result,transcript,source')
+        .eq('project_id', projectId)
+        .eq('user_id', userId)
+        .eq('status', 'completed')
+        .order('created_at', { ascending: false })
+        .limit(1);
+      const latest = res?.data?.[0];
+      if (latest?.result) {
+        return buildReferenceBlueprint(latest.result, {
+          transcript: latest.transcript || null,
+          source: latest.source || null,
+          durationSec: latest.source?.duration ?? null,
+        });
+      }
+    } catch {}
+  }
+  return null;
+}
 
 export async function onRequestPost(context) {
   try {
@@ -35,10 +96,13 @@ export async function onRequestPost(context) {
     }
 
     const brief = String(body?.brief || '').trim();
-    const adFormatId = body?.adFormatId ? String(body.adFormatId).trim() : null;
-    const styleModule = body?.styleModule ? String(body.styleModule).trim() : null;
     const hookAngle = body?.hookAngle ? String(body.hookAngle).trim() : null;
     const targetSeconds = Math.max(15, Math.min(180, Number(body?.targetSeconds || 45) || 45));
+
+    // Resolve inline referenceBlueprint / referenceAnalysis (available even without auth for blueprint preview)
+    let referenceBlueprint = await resolveScriptLabBlueprint(body);
+    let adFormatId = body?.adFormatId ? String(body.adFormatId).trim() : referenceBlueprint?.scriptDNA?.matchedFormatId || null;
+    let styleModule = body?.styleModule ? String(body.styleModule).trim() : referenceBlueprint?.visualDNA?.recommendedStyleModule || null;
 
     if (action === 'blueprint') {
       let result = buildBlueprintTemplateScript({
@@ -46,9 +110,15 @@ export async function onRequestPost(context) {
         formatId: adFormatId || 'ugc_pas_confession',
         styleModule,
         targetSeconds,
+        referenceBlueprint,
       });
       if (hookAngle) result = applyHookVariant(result, hookAngle);
-      return json({ ok: true, hookAngles: HOOK_ANGLE_META, script: result });
+      return json({
+        ok: true,
+        hookAngles: HOOK_ANGLE_META,
+        ...(referenceBlueprint ? { referenceBlueprint } : {}),
+        script: result,
+      });
     }
 
     if (!brief) {
@@ -57,14 +127,26 @@ export async function onRequestPost(context) {
 
     // Require valid session for live LLM generation to protect API credits; anonymous callers still get blueprint preview.
     let isAuthed = false;
+    let db = null;
+    let user = null;
     const token = getBearerToken(context.request);
     if (token && context.env?.SUPABASE_URL && context.env?.SUPABASE_SERVICE_ROLE_KEY) {
       try {
-        const db = getSupabaseAdmin(context.env);
-        const user = await getAuthenticatedUser(db, context.request);
+        db = getSupabaseAdmin(context.env);
+        user = await getAuthenticatedUser(db, context.request);
         isAuthed = Boolean(user?.id);
       } catch {
         isAuthed = false;
+      }
+    }
+
+    if (isAuthed && !referenceBlueprint) {
+      referenceBlueprint = await resolveScriptLabBlueprint(body, { db, userId: user.id });
+      if (!adFormatId && referenceBlueprint?.scriptDNA?.matchedFormatId) {
+        adFormatId = referenceBlueprint.scriptDNA.matchedFormatId;
+      }
+      if (!styleModule && referenceBlueprint?.visualDNA?.recommendedStyleModule) {
+        styleModule = referenceBlueprint.visualDNA.recommendedStyleModule;
       }
     }
 
@@ -74,12 +156,14 @@ export async function onRequestPost(context) {
         formatId: adFormatId || 'ugc_pas_confession',
         styleModule,
         targetSeconds,
+        referenceBlueprint,
       });
       if (hookAngle) preview = applyHookVariant(preview, hookAngle);
       return json({
         ok: true,
         requiresAuthForLlm: true,
         hookAngles: HOOK_ANGLE_META,
+        ...(referenceBlueprint ? { referenceBlueprint } : {}),
         script: preview,
       });
     }
@@ -89,13 +173,14 @@ export async function onRequestPost(context) {
       styleModule,
       adFormatId,
       hookAngle,
-      referenceBlueprint: body?.referenceBlueprint || null,
+      referenceBlueprint,
       targetSeconds,
     });
 
     return json({
       ok: true,
       hookAngles: HOOK_ANGLE_META,
+      ...(referenceBlueprint ? { referenceBlueprint } : {}),
       script: result,
     });
   } catch (err) {

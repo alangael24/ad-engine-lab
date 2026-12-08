@@ -27,6 +27,8 @@ import { getAuthClient, apiRequest } from './auth-client.js';
   let selectedDurLabel = '1 min';
   let productAttachment = null;
   let refAttachment = null;
+  let refUrlAttachment = null; // optional pasted Meta Ad Library / TikTok / Reels / YouTube / direct video link
+  let refBlueprintState = null; // extracted or prepared Reference Blueprint v2 metadata
   let cloneFile = null;
 
   function showToast(msg) {
@@ -71,11 +73,17 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       el.className = 'cr-chip style-chip';
       el.innerHTML = `<span>📹 Copiando video: <strong>${refAttachment.name}</strong></span><button type="button" aria-label="Quitar video">×</button>`;
       el.querySelector('button').addEventListener('click', () => {
-        refAttachment = null;
-        refFileObj = null;
-        if ($('refVideoFile')) $('refVideoFile').value = '';
-        if ($('railRefFile')) $('railRefFile').value = '';
-        renderChips();
+        clearReferenceState();
+      });
+      strip.appendChild(el);
+    }
+
+    if (refUrlAttachment) {
+      const el = document.createElement('span');
+      el.className = 'cr-chip style-chip';
+      el.innerHTML = `<span>🔗 Referencia (${refUrlAttachment.platformLabel}): <strong>${refUrlAttachment.shortLabel}</strong></span><button type="button" aria-label="Quitar enlace de referencia">×</button>`;
+      el.querySelector('button').addEventListener('click', () => {
+        clearReferenceState();
       });
       strip.appendChild(el);
     }
@@ -142,20 +150,168 @@ import { getAuthClient, apiRequest } from './auth-client.js';
     showToast('Foto de producto adjuntada.');
   });
 
+  function clearReferenceState() {
+    refAttachment = null;
+    refFileObj = null;
+    refUrlAttachment = null;
+    refBlueprintState = null;
+    if ($('refVideoFile')) $('refVideoFile').value = '';
+    if ($('railRefFile')) $('railRefFile').value = '';
+    renderChips();
+    renderRefBlueprintCard();
+  }
+
+  function detectReferenceVideoUrl(rawText) {
+    const match = String(rawText || '').match(/https?:\/\/[^\s"'<>]+/i);
+    if (!match) return null;
+    try {
+      const u = new URL(match[0]);
+      const host = u.hostname.toLowerCase();
+      const path = u.pathname || '/';
+      if ((host.endsWith('facebook.com') || host.endsWith('fb.com')) && /^\/ads\/library/i.test(path)) {
+        const adId = (u.searchParams.get('id') || '').trim();
+        if (/^\d{4,32}$/.test(adId)) {
+          return { url: u.href, platform: 'meta_ad_library', platformLabel: 'Meta Ad Library', shortLabel: `Ad #${adId.slice(0, 14)}` };
+        }
+      }
+      if (host.endsWith('tiktok.com')) {
+        return { url: u.href, platform: 'tiktok', platformLabel: 'TikTok', shortLabel: host };
+      }
+      if ((host.endsWith('instagram.com') || host.endsWith('instagr.am')) && /^\/(?:[^/]+\/)?(reel|reels|p|tv)\//i.test(path)) {
+        return { url: u.href, platform: 'instagram', platformLabel: 'Instagram Reel', shortLabel: path.slice(0, 22) };
+      }
+      if ((host.endsWith('youtube.com') && (/^\/shorts\//i.test(path) || u.searchParams.get('v'))) || host === 'youtu.be') {
+        return { url: u.href, platform: 'youtube', platformLabel: 'YouTube', shortLabel: u.searchParams.get('v') || path.slice(1, 18) };
+      }
+      if (/\.(mp4|mov|webm|m4v)$/i.test(path)) {
+        return { url: u.href, platform: 'direct_video', platformLabel: 'Video directo', shortLabel: path.split('/').pop()?.slice(0, 24) || 'video.mp4' };
+      }
+    } catch {}
+    return null;
+  }
+
+  function renderRefBlueprintCard() {
+    const card = $('refBlueprintCard');
+    if (!card) return;
+    if (!refAttachment && !refUrlAttachment && !refBlueprintState) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const bp = refBlueprintState;
+    const titleEl = $('refBpTitle');
+    const badgeEl = $('refBpSourceBadge');
+    const pacingEl = $('refBpPacing');
+    const editingEl = $('refBpEditing');
+    const scriptEl = $('refBpScript');
+    const visualEl = $('refBpVisual');
+    const noteEl = $('refBpStatusNote');
+
+    if (bp?.summary) {
+      if (titleEl) titleEl.textContent = `🧬 ${bp.summary.headline || 'ADN de referencia listo para clonar'}`;
+      if (badgeEl) {
+        badgeEl.textContent = refAttachment
+          ? `${refAttachment.name}${refAttachment.durationSec ? ` · ${Math.round(refAttachment.durationSec)}s` : ''}`
+          : refUrlAttachment
+            ? `${refUrlAttachment.platformLabel} · ${refUrlAttachment.shortLabel}`
+            : 'Blueprint v2';
+      }
+      if (pacingEl) pacingEl.textContent = bp.summary.pacingBadge;
+      if (editingEl) editingEl.textContent = bp.summary.editingBadge;
+      if (scriptEl) scriptEl.textContent = bp.summary.formatBadge;
+      if (visualEl) visualEl.textContent = bp.summary.visualBadge;
+      if (noteEl) noteEl.textContent = `Estructura: ${bp.summary.roleFlow} — adaptado 100% a tu producto.`;
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = '🧬 ADN de referencia listo para clonar';
+    if (refAttachment) {
+      const durTxt = refAttachment.durationSec ? `${Math.round(refAttachment.durationSec)}s` : 'duración auto';
+      const dimTxt = refAttachment.width && refAttachment.height ? `${refAttachment.width}×${refAttachment.height}` : 'video local';
+      if (badgeEl) badgeEl.textContent = `${durTxt} · ${dimTxt}`;
+      if (pacingEl) {
+        const estCuts = refAttachment.durationSec ? Math.max(3, Math.round(refAttachment.durationSec / 2.6)) : null;
+        pacingEl.textContent = estCuts
+          ? `${durTxt} detectados (~${estCuts} cortes). FFmpeg extraerá timestamps y WPM exactos.`
+          : 'Extracción exacta de cortes, duración del hook y WPM.';
+      }
+      if (editingEl) editingEl.textContent = 'Subtítulos, transiciones, color y energía musical replicados.';
+      if (scriptEl) scriptEl.textContent = 'Fórmula de hook, beats y formato E-com adaptados a tu producto.';
+      if (visualEl) visualEl.textContent = 'Medio visual, luz, encuadre y entrada del producto clonados.';
+      if (noteEl) noteEl.textContent = 'Listo para clonar velocidad, edición y guion al generar tu preview.';
+    } else if (refUrlAttachment) {
+      if (badgeEl) badgeEl.textContent = `${refUrlAttachment.platformLabel} · ${refUrlAttachment.shortLabel}`;
+      if (pacingEl) {
+        pacingEl.textContent = refUrlAttachment.durationSec
+          ? `${Math.round(refUrlAttachment.durationSec)}s validados · Cortes y hook clonados.`
+          : 'Enlace detectado · Extracción automática de cortes y ritmo.';
+      }
+      if (editingEl) editingEl.textContent = 'Clona subtítulos, ritmo de edición, transiciones y color.';
+      if (scriptEl) scriptEl.textContent = 'Detecta fórmula de hook y framework persuasivo equivalente.';
+      if (visualEl) visualEl.textContent = 'Mantiene estilo visual y encuadres para tu producto.';
+      if (noteEl) {
+        noteEl.textContent =
+          refUrlAttachment.statusNote ||
+          'Enlace de referencia listo. Si la plataforma es privada, puedes subir el MP4/MOV directamente.';
+      }
+    }
+  }
+
+  function inspectLocalVideoMetadata(file) {
+    return new Promise((resolve) => {
+      try {
+        const url = URL.createObjectURL(file);
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        video.muted = true;
+        const done = (meta) => {
+          URL.revokeObjectURL(url);
+          resolve(meta);
+        };
+        video.onloadedmetadata = () => {
+          const durationSec = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration * 10) / 10 : null;
+          done({ durationSec, width: video.videoWidth || null, height: video.videoHeight || null });
+        };
+        video.onerror = () => done(null);
+        video.src = url;
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
   // Reference video upload (toolbar or final rail card)
-  function handleRef(file) {
+  async function handleRef(file) {
     if (!file) return;
     refFileObj = file;
-    refAttachment = { name: file.name };
+    refUrlAttachment = null;
+    refBlueprintState = null;
+    refAttachment = { name: file.name, durationSec: null, width: null, height: null };
     pickedStyle = null;
     document.querySelectorAll('#exampleRail .cr-ex-card').forEach((c) => c.classList.remove('picked'));
     renderChips();
-    showToast('Video listo: replicaremos su estilo y ritmo exactos.');
+    renderRefBlueprintCard();
+    showToast('Video listo: clonaremos su velocidad, edición y estructura.');
+
+    const meta = await inspectLocalVideoMetadata(file);
+    if (meta && refFileObj === file && refAttachment) {
+      refAttachment.durationSec = meta.durationSec;
+      refAttachment.width = meta.width;
+      refAttachment.height = meta.height;
+      if (meta.durationSec && meta.durationSec >= 15 && meta.durationSec <= 180) {
+        selectedTargetSeconds = Math.round(meta.durationSec);
+        selectedDurLabel = selectedTargetSeconds >= 90 ? `${(selectedTargetSeconds / 60).toFixed(1)} min` : `${selectedTargetSeconds} seg`;
+        refreshSettingsLabel();
+      }
+      renderRefBlueprintCard();
+    }
   }
   $('refVideoFile').addEventListener('change', (e) => handleRef(e.target.files?.[0]));
   $('railRefFile').addEventListener('change', (e) => handleRef(e.target.files?.[0]));
+  $('btnClearRefBp')?.addEventListener('click', clearReferenceState);
+  $('btnRefCloneScript')?.addEventListener('click', () => runScriptLab());
 
-  // Auto-detect duration when user pastes a long script
+  // Auto-detect duration when user pastes a long script + detect pasted reference ad URLs
   $('promptInput').addEventListener('input', () => {
     const val = $('promptInput').value.trim();
     const words = val ? val.split(/\s+/).length : 0;
@@ -164,6 +320,15 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       selectedTargetSeconds = estSec;
       selectedDurLabel = estSec >= 90 ? `${(estSec / 60).toFixed(1)} min` : `${estSec} seg`;
       refreshSettingsLabel();
+    }
+    if (!refFileObj) {
+      const detectedUrl = detectReferenceVideoUrl(val);
+      if (detectedUrl && refUrlAttachment?.url !== detectedUrl.url) {
+        refUrlAttachment = detectedUrl;
+        renderChips();
+        renderRefBlueprintCard();
+        showToast(`Link de ${detectedUrl.platformLabel} detectado: listo para clonar su ADN.`);
+      }
     }
   });
 
@@ -395,12 +560,17 @@ import { getAuthClient, apiRequest } from './auth-client.js';
           brief,
           adFormatId: pickedFormat?.id || null,
           styleModule: pickedStyle?.mod && pickedStyle.mod !== 'free' ? pickedStyle.mod : null,
+          ...(refBlueprintState ? { referenceBlueprint: refBlueprintState } : {}),
           targetSeconds: selectedTargetSeconds,
         }),
       });
       const data = await res.json();
       if (!data?.ok || !data.script) throw new Error(data?.error || 'Error generando guion');
       scriptLabState = data.script;
+      if (data.referenceBlueprint) {
+        refBlueprintState = data.referenceBlueprint;
+        renderRefBlueprintCard();
+      }
       renderScriptLabPanel();
       showToast(
         data.script.source === 'llm_v2'
@@ -491,7 +661,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       return;
     }
 
-    const mod = refAttachment
+    const mod = refAttachment || refUrlAttachment
       ? 'reference_faithful'
       : pickedStyle &&
           ['ugc_realista', 'pixar_3d', 'claymation', 'skeleton_3d', 'zack_d_3d', 'crochet_3d', 'lego_3d', 'producto_pro'].includes(
@@ -544,6 +714,8 @@ import { getAuthClient, apiRequest } from './auth-client.js';
           brief,
           styleModule: mod,
           ...(pickedFormat ? { adFormatId: pickedFormat.id, editingStyle: pickedFormat.recommendedEditingStyle } : {}),
+          ...(refBlueprintState ? { referenceBlueprint: refBlueprintState } : {}),
+          ...(refUrlAttachment?.url ? { referenceUrl: refUrlAttachment.url } : {}),
           ...(approvedPresetScenes ? { presetScenes: approvedPresetScenes } : {}),
           ...(scriptLabState?.hookBanner ? { hookBanner: scriptLabState.hookBanner } : {}),
           voiceId: selectedVoiceId,
