@@ -8,6 +8,8 @@
  * worker secret does not carry a Gemini key.
  */
 
+import { SCRIPT_MODEL, WORKFLOW_MODEL } from '../assets/model-routing.js';
+import { openCodeHeaders } from './model-provider.js';
 import {
   buildScriptSystemPrompt,
   enforcePlaybookPromptGuards,
@@ -15,15 +17,15 @@ import {
 } from './concept-playbooks.js';
 
 const STYLE_DIRECTIVES = {
-  ugc_realista: 'Authentic Latin American handheld 9:16 TikTok UGC filmed on iPhone in warm natural daylight, relatable creator speaking naturally, clean real product packaging.',
-  pixar_3d: 'High-budget Pixar 3D animated film still, expressive big-eyed 3D character, warm cinematic subsurface lighting, crisp real product packaging when shown.',
-  claymation: 'Detailed cinematic claymation scene — hand-sculpted plasticine characters with matte clay skin, fine tool striations, chunky rounded clay hands without fingernails, real woven fabric, physical miniature set with warm practical light and macro shallow depth of field.',
-  skeleton_3d: 'A full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils, in a cinematic photoreal 9:16 environment.',
-  zack_d_3d: 'Semi-realistic Blender/Unreal 3D explainer render with realistic human proportions (NOT Pixar-cute), tactile skin subsurface scattering, close wide-angle lens, alternating bright high-key radial sky-blue-to-white analogy shots, glossy anatomical macro cross-section cutaways with moving particles, and contextual 3D scenes; photo-accurate product reveal.',
-  crochet_3d: 'Stop-motion animation diorama scene, handmade knitted and crocheted miniature world. Every surface, character, object, and background is made of visible yarn stitches and fabric loops with single motivated natural window light and floating yarn ball orbs.',
-  lego_3d: 'Crisp 3D CGI LEGO minifigure and glossy ABS brick environment in warm daylight, expressive minifigure face, crisp real product packaging.',
-  producto_pro: 'High-end commercial macro tabletop product photography, softbox rim highlights, rich tactile textures, 100% crisp packaging typography.',
-  reference_faithful: 'Cinematic 9:16 social video matching the reference pacing and lighting, clean real product packaging.',
+  ugc_realista: 'Single full-frame 9:16 shot, authentic Latin American handheld TikTok UGC filmed on iPhone in warm natural daylight, relatable creator speaking naturally, clean real product packaging.',
+  pixar_3d: 'Single full-frame 9:16 shot, high-budget Pixar 3D animated film still, expressive big-eyed 3D character, warm cinematic subsurface lighting, crisp real product packaging when shown.',
+  claymation: 'Single full-frame 9:16 shot, detailed cinematic claymation scene — hand-sculpted plasticine characters with matte clay skin, fine tool striations, chunky rounded clay hands without fingernails, real woven fabric, physical miniature set with warm practical light and macro shallow depth of field.',
+  skeleton_3d: 'Single full-frame 9:16 shot, a full anatomical skeleton with natural adult human proportions, tall and lanky, smooth ivory-cream bones with realistic bone detail (NOT toy-smooth, NOT chibi, NOT scary), and large expressive cartoon eyes with white sclera and dark pupils, in a cinematic photoreal environment.',
+  zack_d_3d: 'Single full-frame 9:16 shot (never a collage or split screen), semi-realistic Blender/Unreal 3D explainer render with realistic human proportions (NOT Pixar-cute), tactile skin subsurface scattering, close wide-angle lens, bright high-key lighting.',
+  crochet_3d: 'Single full-frame 9:16 shot, stop-motion animation diorama scene, handmade knitted and crocheted miniature world. Every surface, character, object, and background is made of visible yarn stitches and fabric loops with single motivated natural window light and floating yarn ball orbs.',
+  lego_3d: 'Single full-frame 9:16 shot, crisp 3D CGI LEGO minifigure and glossy ABS brick environment in warm daylight, expressive minifigure face, crisp real product packaging.',
+  producto_pro: 'Single full-frame 9:16 shot, high-end commercial macro tabletop product photography, softbox rim highlights, rich tactile textures, 100% crisp packaging typography.',
+  reference_faithful: 'Single full-frame 9:16 shot, cinematic social video matching the reference pacing and lighting, clean real product packaging.',
 };
 
 export function resolveModalProxyCredentials(env = {}) {
@@ -104,8 +106,45 @@ export async function generateScriptWithOpenAI(
   const sysPrompt = buildScriptSystemPrompt({ styleModule, targetSeconds });
 
   const providers = [];
+  if (zenKey) {
+    providers.push({
+      name: 'opencode_zen',
+      url: 'https://opencode.ai/zen/go/v1/chat/completions',
+      headers: openCodeHeaders({
+        authorization: `Bearer ${zenKey}`,
+        'content-type': 'application/json',
+        'x-opencode-session': `creativerush-playbook-${crypto.randomUUID()}`,
+      }),
+      body: {
+        model: String(env?.ZEN_SCRIPT_MODEL || SCRIPT_MODEL || 'deepseek-v4-flash-vision-exp'),
+        reasoning_effort: 'none',
+        max_tokens: 2600,
+        temperature: 0.7,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida).` },
+        ],
+      },
+    });
+  }
   if (openaiKey) {
     providers.push({
+      name: 'openai_responses',
+      url: 'https://api.openai.com/v1/responses',
+      headers: { authorization: `Bearer ${openaiKey}`, 'content-type': 'application/json' },
+      body: {
+        model: String(env?.OPENAI_SCRIPT_MODEL || WORKFLOW_MODEL || 'gpt-4o-mini'),
+        store: false,
+        text: { format: { type: 'json_object' } },
+        input: [
+          { role: 'system', content: sysPrompt },
+          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida).` },
+        ],
+      },
+      isResponsesApi: true,
+    });
+    providers.push({
+      name: 'openai_chat',
       url: 'https://api.openai.com/v1/chat/completions',
       headers: { authorization: `Bearer ${openaiKey}`, 'content-type': 'application/json' },
       body: {
@@ -114,21 +153,7 @@ export async function generateScriptWithOpenAI(
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: sysPrompt },
-          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16.` },
-        ],
-      },
-    });
-  }
-  if (zenKey) {
-    providers.push({
-      url: 'https://opencode.ai/zen/go/v1/chat/completions',
-      headers: { authorization: `Bearer ${zenKey}`, 'content-type': 'application/json' },
-      body: {
-        model: String(env?.ZEN_SCRIPT_MODEL || 'deepseek-v4-flash-vision-exp'),
-        temperature: 0.7,
-        messages: [
-          { role: 'system', content: sysPrompt },
-          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16.` },
+          { role: 'user', content: `Brief del cliente: ${cleanBrief.slice(0, 2000)}\nEstilo visual: ${styleDesc}\nExactamente ${sceneCount} escenas para ~${targetSeconds} segundos en formato 9:16. Cada imagePrompt debe ser UN SOLO plano limpio (nunca collage ni pantalla dividida).` },
         ],
       },
     });
@@ -140,11 +165,20 @@ export async function generateScriptWithOpenAI(
         method: 'POST',
         headers: prov.headers,
         body: JSON.stringify(prov.body),
-        signal: AbortSignal.timeout(22000),
+        signal: AbortSignal.timeout(25000),
       });
       if (!res.ok) continue;
       const data = await res.json();
-      const content = data?.choices?.[0]?.message?.content;
+      let content = data?.choices?.[0]?.message?.content || data?.output_text || '';
+      if (!content && Array.isArray(data?.output)) {
+        for (const item of data.output) {
+          for (const part of item?.content || []) {
+            if (typeof part?.text === 'string' && part.text.trim()) {
+              content += part.text;
+            }
+          }
+        }
+      }
       if (!content) continue;
       const cleaned = stripJsonFences(content);
       const startIdx = cleaned.indexOf('{');
@@ -169,6 +203,7 @@ export async function generateScriptWithOpenAI(
       if (scenes.length < 2) continue;
       const guardedScenes = enforcePlaybookPromptGuards(scenes, styleModule);
       return {
+        provider: prov.name,
         hookBanner: String(parsed?.hookBanner || playbook?.defaultHookBanner || 'MIRA ESTO ANTES DE COMPRAR').toUpperCase().slice(0, 42),
         scenes: guardedScenes,
       };

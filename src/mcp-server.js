@@ -664,7 +664,8 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
   let resolvedPresetScenes = presetScenes;
   let resolvedHookBanner = hookBanner;
   let productLabelAnalysis = null;
-  if (!resolvedPresetScenes && env?.OPENAI_API_KEY) {
+  let scriptProvider = presetScenes ? 'caller' : null;
+  if (!resolvedPresetScenes && (env?.OPENAI_API_KEY || env?.REFERENCE_FLASH_KEY || env?.OPENCODE_API_KEY)) {
     const llmScript = await generateScriptWithOpenAI(env, {
       brief,
       styleModule: styleDir.module.id,
@@ -673,6 +674,7 @@ async function toolCreateAdPreview(args, { auth, env, fetchImpl }) {
     });
     if (llmScript?.scenes?.length >= 2) {
       resolvedPresetScenes = llmScript.scenes;
+      scriptProvider = llmScript.provider || 'llm';
       if (!resolvedHookBanner && llmScript.hookBanner) {
         resolvedHookBanner = llmScript.hookBanner;
       }
