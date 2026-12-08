@@ -811,8 +811,11 @@ def _run_prepare_preview_inner(db: SupabaseAdmin, payload: dict[str, Any], *, ge
             "editingProfile": payload.get("editingProfile") or None,
             "productLabelAnalysis": label_analysis or None,
             "voiceId": voice_id,
+            "customVoicePath": custom_voice_path,
+            "customVoiceRefText": str(payload.get("customVoiceRefText") or ""),
             "aspectRatio": aspect_ratio,
             "hookBanner": script["hookBanner"],
+            "hookVariants": payload.get("hookVariants") if isinstance(payload.get("hookVariants"), list) else [],
             "audioPath": audio_path,
             "audioUrl": audio_url,
             "totalDuration": round(cursor, 2),
@@ -835,7 +838,19 @@ def _run_prepare_preview_inner(db: SupabaseAdmin, payload: dict[str, Any], *, ge
     return {"ok": True, "projectId": project_id, "sceneCount": len(scenes), "totalDuration": round(cursor, 2)}
 
 
-def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=None) -> dict[str, Any]:
+def _slugify_meta_filename(value: str, fallback: str = "AD") -> str:
+    clean = re.sub(r"[^A-Za-z0-9]+", "_", str(value or "").strip()).strip("_").upper()
+    return (clean[:24] or fallback)
+
+
+def run_render_final(
+    payload: dict[str, Any],
+    *,
+    h3_modal_fn,
+    h3_batch_spawn_fn=None,
+    tts_fn=None,
+    h3_image_batch_fn=None,
+) -> dict[str, Any]:
     db = SupabaseAdmin(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""))
     fal_key = os.environ.get("FAL_KEY", "")
 
@@ -847,18 +862,45 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
         proj = db.select_one("studio_projects", {"id": project_id, "user_id": user_id})
         if not proj:
             raise RuntimeError("STUDIO_NOT_FOUND")
-        preview = (proj.get("data") or {}).get("storyboardPreview")
+        proj_data = proj.get("data") or {}
+        preview = proj_data.get("storyboardPreview")
         if not preview or not preview.get("scenes"):
             raise RuntimeError("PREVIEW_MISSING")
 
         scenes = preview["scenes"]
         aspect_ratio = preview.get("aspectRatio") or "9:16"
         hook_banner = preview.get("hookBanner") or ""
+        voice_id = str(preview.get("voiceId") or "latam_ugc_chica_mx")
+        custom_voice_path = preview.get("customVoicePath") or None
+        custom_voice_ref_text = str(preview.get("customVoiceRefText") or "")
+        project_slug = _slugify_meta_filename(proj_data.get("title") or proj_data.get("brief") or "CREATIVERUSH", "CREATIVERUSH")
+
+        raw_extra_hooks = payload.get("extraHooks")
+        if not isinstance(raw_extra_hooks, list):
+            raw_extra_hooks = preview.get("selectedExtraHooks") if isinstance(preview.get("selectedExtraHooks"), list) else []
+        extra_hooks: list[dict[str, Any]] = []
+        for idx_h, hk in enumerate(raw_extra_hooks[:4]):
+            if not isinstance(hk, dict):
+                continue
+            hk_text = str(hk.get("text") or "").strip()
+            if not hk_text:
+                continue
+            extra_hooks.append({
+                "id": str(hk.get("id") or f"h{idx_h + 2}").strip(),
+                "label": str(hk.get("label") or f"Hook {idx_h + 2}").strip(),
+                "angle": str(hk.get("angle") or hk.get("id") or f"H{idx_h + 2}").strip(),
+                "text": hk_text,
+                "hookBanner": str(hk.get("hookBanner") or hook_banner).upper()[:42],
+                "imagePrompt": str(hk.get("imagePrompt") or "").strip(),
+                "motionPrompt": str(hk.get("motionPrompt") or (scenes[0].get("motionPrompt") if scenes else "") or "Slow smooth steady 24fps motion, zero flicker, no lipsync, no text.").strip(),
+                "isProduct": bool(hk.get("isProduct", scenes[0].get("isProduct") if scenes else False)),
+            })
+
         db.update("studio_productions", {"id": production_id}, {"status": "running", "stage": "clips"})
 
         with tempfile.TemporaryDirectory(prefix=f"prod_{production_id[:8]}_") as td:
             td_path = Path(td)
-            # Group into independent chains so "cut" scenes run in parallel (up to 3 H200s!)
+            # Group into independent chains so "cut" scenes run in parallel
             # while "continue" scenes chain cleanly off the previous clip's last frame.
             chains: list[list[int]] = []
             for idx, sc in enumerate(scenes):
@@ -886,15 +928,65 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
             wav_pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
             wav_futures = [wav_pool.submit(_dl_wav, idx) for idx in range(len(scenes))]
 
-            # Cost-optimized 2x H200 LPT Batch Dispatch:
-            # Pack all independent "cut" scenes into EXACTLY 2 balanced LPT buckets and .spawn() BOTH at t=0.0s!
-            # -> Cuts cold restore cost by 50% (2 H200s instead of 4), eliminates inter-clip RPC overhead,
-            #    and balances 720p + 480p clips so both GPUs finish at the exact same second!
+            # Warm Hook Multiplier: synthesize all extra hook WAVs in 1 parallel L4 batch while clips prepare!
+            extra_hook_tts_future = None
+            if extra_hooks and tts_fn is not None:
+                def _synth_extra_hooks():
+                    req: dict[str, Any] = {
+                        "texts": [hk["text"] for hk in extra_hooks],
+                        "language": "Spanish",
+                        "speed": 1.0,
+                    }
+                    if custom_voice_path:
+                        ref_bytes = db.download_storage("studio-media", custom_voice_path)
+                        req.update({
+                            "mode": "clone",
+                            "voice_consent_confirmed": True,
+                            "ref_audio_b64": base64.b64encode(ref_bytes).decode("ascii"),
+                            "ref_text": custom_voice_ref_text,
+                        })
+                    else:
+                        req.update({"mode": "library", "voice_id": voice_id})
+                    return tts_fn(req)
+
+                extra_hook_tts_future = wav_pool.submit(_synth_extra_hooks)
+
+            # Cost-optimized 1x/2x H100 LPT Batch Dispatch:
+            # Pack all independent "cut" scenes (+ any extra Hook Multiplier 3s clips on the SAME warm H100!)
             cut_indices = [ch[0] for ch in chains if len(ch) == 1]
             continue_chains = [ch for ch in chains if len(ch) > 1]
 
-            if h3_batch_spawn_fn is not None and cut_indices:
-                # Download all reference images in parallel (<1s) before spawning both H200 batches at t=0.0s
+            # Download Scene 1 still if needed for extra hooks (and optionally generate fresh stills for custom prompts)
+            extra_hook_img_b64: dict[int, str] = {}
+            if extra_hooks and scenes:
+                s0_img_b64 = base64.b64encode(db.download_storage("studio-media", scenes[0]["imagePath"])).decode("ascii")
+                custom_prompt_hooks = [
+                    (k, hk)
+                    for k, hk in enumerate(extra_hooks)
+                    if hk.get("imagePrompt") and hk["imagePrompt"] != str(scenes[0].get("imagePrompt") or "").strip()
+                ]
+                if custom_prompt_hooks and h3_image_batch_fn is not None:
+                    try:
+                        img_reqs = [
+                            {
+                                "prompt": hk["imagePrompt"],
+                                "aspectRatio": aspect_ratio,
+                                "highRes": False,
+                                "seed": 900 + k * 37,
+                            }
+                            for k, hk in custom_prompt_hooks
+                        ]
+                        img_outs = h3_image_batch_fn(img_reqs)
+                        for (k, _hk), res_i in zip(custom_prompt_hooks, img_outs or []):
+                            if res_i and res_i.get("ok") and res_i.get("image_jpeg_b64"):
+                                extra_hook_img_b64[k] = res_i["image_jpeg_b64"]
+                    except Exception as hk_img_err:
+                        print(f"[orchestrator] extra hook custom image fallback to scene 1 still: {hk_img_err}", flush=True)
+                for k in range(len(extra_hooks)):
+                    extra_hook_img_b64.setdefault(k, s0_img_b64)
+
+            if h3_batch_spawn_fn is not None and (cut_indices or extra_hooks):
+                # Download all reference images in parallel (<1s) before spawning H100 batches at t=0.0s
                 with concurrent.futures.ThreadPoolExecutor(max_workers=8) as img_dl_pool:
                     img_b64_map = dict(
                         img_dl_pool.map(
@@ -902,9 +994,8 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
                             cut_indices,
                         )
                     )
-                # Single warm H200 for <=8 clips (avoids paying 2x cold-boot tax on 15-35s ads, cutting GPU cost ~45%!).
-                # Only fan out to 2 H200s on long-form ads (9+ clips / 40-60s+).
-                num_buckets = 1 if len(cut_indices) <= 8 else 2
+                total_batch_clips = len(cut_indices) + len(extra_hooks)
+                num_buckets = 1 if total_batch_clips <= 8 else 2
                 buckets: list[list[dict[str, Any]]] = [[] for _ in range(num_buckets)]
                 bucket_loads = [0.0] * num_buckets
                 # Greedy LPT bin-packing: heavy 720p (weight 3.0) placed first across buckets
@@ -930,7 +1021,29 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
                     })
                     bucket_loads[b_i] += w_cost
 
-                # Spawn ALL buckets at t=0.0s so Modal boots both H200 containers simultaneously!
+                # Piggyback all extra Hook Multiplier 3s clips onto the EXACT SAME warm H100 buckets ($0 extra cold start!)
+                for k, hk in enumerate(extra_hooks):
+                    hk_idx = 1000 + k
+                    is_prod_hk = bool(hk.get("isProduct"))
+                    res_hk = "720p" if is_prod_hk else "480p"
+                    w_hk = 3.0 if is_prod_hk else 1.0
+                    b_i = min(range(num_buckets), key=lambda b: bucket_loads[b])
+                    buckets[b_i].append({
+                        "sceneIndex": hk_idx,
+                        "resolution": res_hk,
+                        "job": {
+                            "id": f"{production_id[:8]}_hk{k+2:02d}",
+                            "prompt": hk["motionPrompt"],
+                            "resolution": res_hk,
+                            "aspectRatio": aspect_ratio,
+                            "durationSeconds": 3.0,
+                            "seed": 910 + k * 47,
+                            "referenceImageB64": extra_hook_img_b64[k],
+                        },
+                    })
+                    bucket_loads[b_i] += w_hk
+
+                # Spawn ALL buckets at t=0.0s so Modal boots warm H100 containers simultaneously!
                 batch_calls = [h3_batch_spawn_fn(b) for b in buckets if b]
                 failed_cuts: list[int] = []
                 for call in batch_calls:
@@ -940,19 +1053,19 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
                             idx = int(item["sceneIndex"])
                             r = item.get("result") or {}
                             if item.get("ok") and r.get("base64"):
-                                cpath = td_path / f"clip_{idx+1:02d}.mp4"
+                                cpath = td_path / (f"clip_hk_{idx-1000+2:02d}.mp4" if idx >= 1000 else f"clip_{idx+1:02d}.mp4")
                                 cpath.write_bytes(base64.b64decode(r["base64"]))
                                 clip_results[idx] = cpath
-                                providers_used[idx] = f"modal_h200_{item.get('resolution', '480p')}"
+                                providers_used[idx] = f"modal_h100_{item.get('resolution', '480p')}"
                                 clip_timings[idx] = {
                                     "renderSeconds": r.get("renderSeconds"),
                                     "quant": r.get("quant"),
                                     "vibrationAttempts": r.get("vibrationAttempts"),
                                 }
-                            else:
+                            elif idx < 1000:
                                 failed_cuts.append(idx)
                     except Exception as batch_err:
-                        print(f"[orchestrator] H200 batch failed, falling back per-clip: {batch_err}", flush=True)
+                        print(f"[orchestrator] H100 batch failed, falling back per-clip: {batch_err}", flush=True)
                 for idx in cut_indices:
                     if idx not in clip_results and idx not in failed_cuts:
                         failed_cuts.append(idx)
@@ -992,6 +1105,18 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
             for fut in wav_futures:
                 idx_w, wpath_w = fut.result()
                 wav_paths_by_idx[idx_w] = wpath_w
+
+            extra_hook_wavs: dict[int, Path] = {}
+            if extra_hook_tts_future is not None:
+                try:
+                    hk_tts_res = extra_hook_tts_future.result()
+                    if hk_tts_res and hk_tts_res.get("ok") and hk_tts_res.get("clips"):
+                        for k, clip_t in enumerate(hk_tts_res["clips"]):
+                            wpath_hk = td_path / f"voice_hk_{k+2:02d}.wav"
+                            wpath_hk.write_bytes(base64.b64decode(clip_t["audio_wav_b64"]))
+                            extra_hook_wavs[k] = wpath_hk
+                except Exception as hk_tts_err:
+                    print(f"[orchestrator] extra hook TTS skipped: {hk_tts_err}", flush=True)
             wav_pool.shutdown(wait=False)
 
             db.update("studio_productions", {"id": production_id}, {"stage": "render"})
@@ -1001,19 +1126,73 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
                 for idx, sc in enumerate(scenes)
             ]
 
+            editing_style_id = payload.get("editingStyleId") or preview.get("editingStyleId")
+            editing_profile = payload.get("editingProfile") or preview.get("editingProfile")
+
             final_mp4, total_dur = assemble_final_ad_mp4(
                 td_path,
                 scenes_media,
                 hook_banner=hook_banner,
                 aspect_ratio=aspect_ratio,
-                editing_style_id=payload.get("editingStyleId") or preview.get("editingStyleId"),
-                editing_profile=payload.get("editingProfile") or preview.get("editingProfile"),
+                editing_style_id=editing_style_id,
+                editing_profile=editing_profile,
             )
             result_path = f"{user_id}/renders/{production_id}.mp4"
             db.upload_storage("studio-media", result_path, final_mp4.read_bytes(), "video/mp4")
 
+            # Assemble all Hook Multiplier variants (reusing scenes_media[1:] body on CPU FFmpeg — $0 extra GPU!)
+            hook_variant_outputs: list[dict[str, Any]] = [
+                {
+                    "id": "h1_main",
+                    "index": 1,
+                    "label": "Hook 1 (Principal)",
+                    "angle": "PRINCIPAL",
+                    "text": scenes[0].get("text") or "",
+                    "hookBanner": hook_banner,
+                    "resultPath": result_path,
+                    "filename": f"{project_slug}_H1-PRINCIPAL_9x16.mp4",
+                    "duration": total_dur,
+                }
+            ]
+            extra_billed_seconds = 0.0
+            for k, hk in enumerate(extra_hooks):
+                hk_clip = clip_results.get(1000 + k) or clip_results.get(0)
+                hk_wav = extra_hook_wavs.get(k)
+                if not hk_clip or not hk_wav:
+                    continue
+                try:
+                    var_dir = td_path / f"variant_h{k+2}"
+                    var_dir.mkdir(parents=True, exist_ok=True)
+                    var_media = [{"wav_path": hk_wav, "clip_path": hk_clip, "text": hk["text"]}] + scenes_media[1:]
+                    var_mp4, var_dur = assemble_final_ad_mp4(
+                        var_dir,
+                        var_media,
+                        hook_banner=hk["hookBanner"],
+                        aspect_ratio=aspect_ratio,
+                        editing_style_id=editing_style_id,
+                        editing_profile=editing_profile,
+                    )
+                    var_path = f"{user_id}/renders/{production_id}_h{k+2}.mp4"
+                    db.upload_storage("studio-media", var_path, var_mp4.read_bytes(), "video/mp4")
+                    angle_slug = _slugify_meta_filename(hk.get("angle") or hk.get("label") or f"HOOK{k+2}", f"HOOK{k+2}")
+                    hook_variant_outputs.append({
+                        "id": hk["id"],
+                        "index": k + 2,
+                        "label": hk["label"],
+                        "angle": hk["angle"],
+                        "text": hk["text"],
+                        "hookBanner": hk["hookBanner"],
+                        "resultPath": var_path,
+                        "filename": f"{project_slug}_H{k+2}-{angle_slug}_9x16.mp4",
+                        "duration": var_dur,
+                    })
+                    extra_billed_seconds += min(4.0, max(2.5, ffprobe_duration(hk_wav)))
+                except Exception as var_err:
+                    print(f"[orchestrator] variant H{k+2} assembly skipped: {var_err}", flush=True)
+
             # Insert studio_renders + settle exact video seconds atomically!
             render_id = str(uuid.uuid4())
+            settle_duration = round(total_dur + extra_billed_seconds, 2)
             db.insert("studio_renders", {
                 "id": render_id,
                 "user_id": user_id,
@@ -1025,19 +1204,45 @@ def run_render_final(payload: dict[str, Any], *, h3_modal_fn, h3_batch_spawn_fn=
                 "quality_status": "passed",
                 "result_path": result_path,
                 "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "manifest": {"duration": total_dur, "aspectRatio": aspect_ratio, "providers": providers_used},
+                "manifest": {
+                    "duration": total_dur,
+                    "billedDuration": settle_duration,
+                    "aspectRatio": aspect_ratio,
+                    "providers": providers_used,
+                    "hookVariants": hook_variant_outputs,
+                },
             })
             try:
-                db.rpc("adjust_video_seconds", {"p_id": production_id, "p_duration": total_dur, "p_action": "settle"})
+                db.rpc("adjust_video_seconds", {"p_id": production_id, "p_duration": settle_duration, "p_action": "settle"})
             except Exception as settle_err:
                 print(f"[orchestrator] settle note: {settle_err}", flush=True)
 
             db.update("studio_productions", {"id": production_id}, {
                 "status": "succeeded",
                 "stage": "done",
-                "steps": {"render": {"status": "done", "result": {"id": render_id, "verdict": "pass", "renderId": render_id, "duration": total_dur}}},
+                "steps": {
+                    "render": {
+                        "status": "done",
+                        "result": {
+                            "id": render_id,
+                            "verdict": "pass",
+                            "renderId": render_id,
+                            "duration": total_dur,
+                            "variantCount": len(hook_variant_outputs),
+                        },
+                    }
+                },
             })
-            return {"ok": True, "productionId": production_id, "renderId": render_id, "duration": total_dur, "providers": providers_used, "clipTimings": clip_timings}
+            return {
+                "ok": True,
+                "productionId": production_id,
+                "renderId": render_id,
+                "duration": total_dur,
+                "billedDuration": settle_duration,
+                "hookVariants": hook_variant_outputs,
+                "providers": providers_used,
+                "clipTimings": clip_timings,
+            }
     except Exception as err:
         print(f"[orchestrator] render_final FAILED ({production_id}): {err}", flush=True)
         try:

@@ -9,6 +9,7 @@ import { renderQrSvg } from './qr-svg.js';
   let state = null;
   let balanceSeconds = 600;
   let selectedGroupIdx = 0;
+  let selectedHookMultiplier = 1;
   let rafId = null;
 
   const $ = (id) => document.getElementById(id);
@@ -127,14 +128,28 @@ import { renderQrSvg } from './qr-svg.js';
 
   function renderTimeline() {
     const takes = buildTakes();
-    const totalSec = Math.ceil(state.duration);
+    const extraHookSec = Math.max(0, (selectedHookMultiplier - 1) * 3);
+    const totalSec = Math.ceil(state.duration) + extraHookSec;
     const adsLeft = Math.max(0, Math.round((balanceSeconds / 60) * 10) / 10);
 
     $('balanceDisplay').textContent = `${adsLeft} anuncios`;
-    $('costApprove').textContent = `${totalSec} seg de tu plan`;
-    $('stripSummary').textContent = `${takes.length} tomas · ${totalSec} seg · Toca cualquier bloque para editarlo`;
-    $('btnApprove').textContent = state.approved ? 'Video en creación ✓' : 'Crear video final →';
+    $('costApprove').textContent =
+      selectedHookMultiplier > 1
+        ? `${totalSec} seg (${selectedHookMultiplier} anuncios listos)`
+        : `${totalSec} seg de tu plan`;
+    $('stripSummary').textContent = `${takes.length} tomas · ${Math.ceil(state.duration)} seg · Toca cualquier bloque para editarlo`;
+    $('btnApprove').textContent = state.approved
+      ? 'Video en creación ✓'
+      : selectedHookMultiplier > 1
+        ? `Crear ${selectedHookMultiplier} anuncios →`
+        : 'Crear video final →';
     $('btnApprove').disabled = Boolean(state.approved);
+    document.querySelectorAll('#hookMultPills button[data-mult]').forEach((b) => {
+      const on = Number(b.dataset.mult) === selectedHookMultiplier;
+      b.style.background = on ? 'rgba(200, 243, 69, 0.16)' : 'rgba(255, 255, 255, 0.04)';
+      b.style.borderColor = on ? 'rgba(200, 243, 69, 0.55)' : 'rgba(255, 255, 255, 0.12)';
+      b.style.color = on ? '#d9f99d' : '#d4d6e0';
+    });
     $('statusDot').className = state.approved ? 'st-dot approved' : 'st-dot';
     $('statusText').textContent = state.approved ? 'Creando video final' : 'Vista previa gratis';
 
@@ -378,12 +393,16 @@ import { renderQrSvg } from './qr-svg.js';
     $('renderModal').classList.add('open');
 
     if (liveProjectId) {
-      const res = await apiPostPreview({ action: 'approve' });
+      const extraCost = Math.max(0, (selectedHookMultiplier - 1) * 3);
+      const res = await apiPostPreview({
+        action: 'approve',
+        hookMultiplier: selectedHookMultiplier,
+      });
       if (!res?.ok) {
         $('renderModal').classList.remove('open');
         return;
       }
-      balanceSeconds = Math.max(0, balanceSeconds - required);
+      balanceSeconds = Math.max(0, balanceSeconds - (required + extraCost));
       state.approved = true;
       renderTimeline();
       pollLiveRenderStatus();
@@ -423,12 +442,36 @@ import { renderQrSvg } from './qr-svg.js';
           try {
             qrMarkup = renderQrSvg(mobileUrl, { size: 196, margin: 4 });
           } catch {}
+          const variants = Array.isArray(data.hookVariantDownloads) && data.hookVariantDownloads.length > 1
+            ? data.hookVariantDownloads
+            : null;
+          const variantCardsMarkup = variants
+            ? `<div style="margin-top:14px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.12);text-align:left">
+                <div style="font-size:12.5px;font-weight:700;margin-bottom:8px;color:#d9f99d">⚡ Pack de ${variants.length} Hooks listos para Meta Ads</div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  ${variants
+                    .filter((v) => v.downloadUrl)
+                    .map(
+                      (v) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08)">
+                        <div style="min-width:180px;flex:1">
+                          <div style="font-size:12px;font-weight:600;color:#fff">${v.label || `Hook ${v.index}`}</div>
+                          <div style="font-size:11.5px;color:#9b9da8;line-height:1.35">“${(v.text || '').slice(0, 88)}”</div>
+                        </div>
+                        <a class="st-btn" href="${v.downloadUrl}" download="${v.filename || ''}" style="text-decoration:none;font-size:11.5px;padding:6px 10px">Descargar ${v.filename ? v.filename.split('_').slice(-2, -1)[0] || `H${v.index}` : `H${v.index}`} ↓</a>
+                      </div>`,
+                    )
+                    .join('')}
+                </div>
+              </div>`
+            : '';
+
           gpuList.insertAdjacentHTML(
             'beforeend',
             `<div style="margin-top:16px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px">
-              <a class="st-btn st-btn-primary" href="${data.downloadUrl}" download style="display:inline-flex;text-decoration:none">Descargar MP4 final ↓</a>
+              <a class="st-btn st-btn-primary" href="${data.downloadUrl}" download style="display:inline-flex;text-decoration:none">Descargar MP4 principal ↓</a>
               <button type="button" class="st-btn" id="btnShowPhoneQr" style="display:inline-flex;cursor:pointer">📱 Ver en mi teléfono</button>
             </div>
+            ${variantCardsMarkup}
             <div id="phoneQrBox" hidden style="margin-top:14px;padding:16px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.12);text-align:center">
               <div style="font-size:13px;font-weight:600;margin-bottom:8px">Escanea con tu cámara para verlo en 9:16 con guía Reels/TikTok</div>
               <div style="display:inline-block;padding:10px;background:#fff;border-radius:12px">${qrMarkup}</div>
@@ -462,6 +505,14 @@ import { renderQrSvg } from './qr-svg.js';
       } catch {}
     }, 4000);
   }
+
+  document.querySelectorAll('#hookMultPills button[data-mult]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (state?.approved) return;
+      selectedHookMultiplier = Number(btn.dataset.mult) || 1;
+      renderTimeline();
+    });
+  });
 
   $('btnCloseModal').addEventListener('click', () => {
     $('renderModal').classList.remove('open');

@@ -742,6 +742,10 @@ import { getAuthClient, apiRequest } from './auth-client.js';
           ...(refUrlAttachment?.url ? { referenceUrl: refUrlAttachment.url } : {}),
           ...(approvedPresetScenes ? { presetScenes: approvedPresetScenes } : {}),
           ...(scriptLabState?.hookBanner ? { hookBanner: scriptLabState.hookBanner } : {}),
+          ...(Array.isArray(scriptLabState?.hookVariants) && scriptLabState.hookVariants.length
+            ? { hookVariants: scriptLabState.hookVariants }
+            : {}),
+          ...(selectedScriptTone ? { tone: selectedScriptTone } : {}),
           voiceId: selectedVoiceId,
           aspectRatio: '9:16',
           targetSeconds,

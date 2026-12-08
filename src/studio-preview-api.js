@@ -62,10 +62,33 @@ export async function getStudioPreview(context) {
       .limit(1);
     const latestProd = prodRes.data?.[0] ? publicProduction(prodRes.data[0]) : null;
     let downloadUrl = null;
+    let hookVariantDownloads = [];
     if (latestProd?.status === 'succeeded' && latestProd.renderId) {
-      const r = await db.from('studio_renders').select('result_path').eq('id', latestProd.renderId).eq('user_id', user.id).maybeSingle();
+      const r = await db.from('studio_renders').select('result_path,manifest').eq('id', latestProd.renderId).eq('user_id', user.id).maybeSingle();
       if (r.data?.result_path) {
         try { downloadUrl = await signed(db, 'studio-media', r.data.result_path, true); } catch {}
+      }
+      const rawVariants = Array.isArray(r.data?.manifest?.hookVariants) ? r.data.manifest.hookVariants : [];
+      if (rawVariants.length > 0) {
+        hookVariantDownloads = await Promise.all(
+          rawVariants.map(async (v) => {
+            let url = null;
+            if (v?.resultPath) {
+              try { url = await signed(db, 'studio-media', v.resultPath, true); } catch {}
+            }
+            return {
+              id: v.id || 'h1',
+              index: Number(v.index || 1),
+              label: v.label || 'Hook',
+              angle: v.angle || 'PRINCIPAL',
+              text: v.text || '',
+              hookBanner: v.hookBanner || '',
+              filename: v.filename || 'anuncio_9x16.mp4',
+              duration: Number(v.duration || 0),
+              downloadUrl: url,
+            };
+          }),
+        );
       }
     }
     return json({
@@ -75,6 +98,7 @@ export async function getStudioPreview(context) {
       preview,
       production: latestProd,
       downloadUrl,
+      hookVariantDownloads,
       modules: listPublicStyleModules(),
     });
   } catch (e) {
@@ -248,9 +272,13 @@ export async function postStudioPreview(context) {
             })
           : Promise.resolve(null),
       ]);
+      let hookVariants = Array.isArray(body.hookVariants) ? body.hookVariants.slice(0, 5) : [];
       if (llmScript?.scenes?.length >= 2) {
         presetScenes = llmScript.scenes;
         if (!hookBanner && llmScript.hookBanner) hookBanner = llmScript.hookBanner;
+        if (!hookVariants.length && Array.isArray(llmScript.hookVariants)) {
+          hookVariants = llmScript.hookVariants.slice(0, 5);
+        }
       }
       if (ocrAnalysis) {
         productLabelAnalysis = ocrAnalysis;
@@ -271,6 +299,7 @@ export async function postStudioPreview(context) {
         aspectRatio: initialPreview.aspectRatio,
         targetSeconds: initialPreview.targetSeconds,
         ...(hookBanner ? { hookBanner } : {}),
+        ...(hookVariants.length ? { hookVariants } : {}),
         ...(presetScenes ? { presetScenes } : {}),
         ...(productLabelAnalysis ? { productLabelAnalysis } : {}),
         productAssetPath: body.productAssetPath || null,
@@ -374,9 +403,61 @@ export async function postStudioPreview(context) {
     }
 
     if (action === 'approve') {
+      const hookMultiplier = [1, 3, 5].includes(Number(body.hookMultiplier)) ? Number(body.hookMultiplier) : 1;
+      const desiredExtraCount = Math.max(0, Math.min(4, hookMultiplier - 1));
+      const mainHookText = String(currentPreview?.scenes?.[0]?.text || '').trim().toLowerCase();
+
+      const rawCandidates = [
+        ...(Array.isArray(body.extraHooks) ? body.extraHooks : []),
+        ...(Array.isArray(currentPreview?.hookVariants) ? currentPreview.hookVariants : []),
+      ];
+      const extraHooks = [];
+      const seenTexts = new Set([mainHookText]);
+      for (const cand of rawCandidates) {
+        if (extraHooks.length >= desiredExtraCount) break;
+        const text = String(cand?.text || '').trim();
+        const key = text.toLowerCase();
+        if (!text || seenTexts.has(key)) continue;
+        seenTexts.add(key);
+        extraHooks.push({
+          id: String(cand?.id || `h${extraHooks.length + 2}`),
+          label: String(cand?.label || `Hook ${extraHooks.length + 2}`),
+          angle: String(cand?.angle || cand?.id || `H${extraHooks.length + 2}`),
+          text,
+          hookBanner: String(cand?.hookBanner || currentPreview?.hookBanner || '').toUpperCase().slice(0, 42),
+          ...(cand?.imagePrompt ? { imagePrompt: String(cand.imagePrompt).trim() } : {}),
+          ...(cand?.motionPrompt ? { motionPrompt: String(cand.motionPrompt).trim() } : {}),
+        });
+      }
+
+      // If user asked for 1x3 or 1x5 and preview had fewer alternate hooks saved, pad with proven direct-response angles
+      if (extraHooks.length < desiredExtraCount) {
+        const subjectHint = String(project.data?.title || 'esto').split(/\s+/).slice(0, 3).join(' ');
+        const fallbackAngles = [
+          { id: 'pain_callout', label: 'Call-Out Dolor', angle: 'DOLOR', text: `Si sigues batallando con esto, deja de culpar lo equivocado.` },
+          { id: 'direct_proof', label: 'Prueba Directa', angle: 'PRUEBA', text: `Mira lo que cambió después de probar ${subjectHint} catorce días.` },
+          { id: 'contrarian_fact', label: 'Dato Incómodo', angle: 'DATO', text: `Nadie te dice por qué sigues tirando dinero cada mes.` },
+          { id: 'wallet_hit', label: 'Golpe al Bolsillo', angle: 'AHORRO', text: `Dejas de gastar doble en cuanto haces este único cambio.` },
+        ];
+        for (const fb of fallbackAngles) {
+          if (extraHooks.length >= desiredExtraCount) break;
+          if (seenTexts.has(fb.text.toLowerCase())) continue;
+          seenTexts.add(fb.text.toLowerCase());
+          extraHooks.push({
+            ...fb,
+            hookBanner: String(currentPreview?.hookBanner || 'MIRA ESTO ANTES DE COMPRAR').toUpperCase().slice(0, 42),
+          });
+        }
+      }
+
+      const extraSecondsNeeded = extraHooks.length * 3;
       const approved = approveStoryboardForAnimation(currentPreview, {
-        availableSeconds: seconds.available,
+        availableSeconds: Math.max(0, Number(seconds.available || 0) - extraSecondsNeeded),
       });
+      if (extraHooks.length) {
+        approved.hookMultiplier = hookMultiplier;
+        approved.selectedExtraHooks = extraHooks;
+      }
       const requestId = UUID.test(body.requestId || '') ? body.requestId : crypto.randomUUID();
 
       const scriptDraft = String(
@@ -424,6 +505,7 @@ export async function postStudioPreview(context) {
           productionId: job.id,
           projectId: project.id,
           userId: user.id,
+          ...(extraHooks.length ? { hookMultiplier, extraHooks } : {}),
         });
         if (!dispatch.dispatched) {
           return json(

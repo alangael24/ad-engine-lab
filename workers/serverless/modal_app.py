@@ -462,10 +462,14 @@ class AdPipelineWorker:
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from ad_orchestrator import run_render_final
         h3_cls = H3LightX2VWorker()
+        tts_cls = Qwen3TTSWorker()
+        h3_img_cls = H3ImageWorker()
         return run_render_final(
             payload,
             h3_modal_fn=lambda req: h3_cls.smoke_clip.remote(req),
             h3_batch_spawn_fn=lambda jobs: h3_cls.run_batch_clips.spawn(jobs),
+            tts_fn=lambda req: tts_cls.synthesize_rpc.remote(req),
+            h3_image_batch_fn=lambda items: h3_img_cls.generate_batch_rpc.remote(items),
         )
 
     @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)

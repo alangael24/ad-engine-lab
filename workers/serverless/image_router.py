@@ -47,6 +47,8 @@ SCENE_CATEGORY_SET: frozenset[str] = frozenset(SCENE_CATEGORIES)
 LABEL_DENSITIES: tuple[str, ...] = ("none", "minimal", "dense")
 LABEL_DENSITY_SET: frozenset[str] = frozenset(LABEL_DENSITIES)
 STYLIZED_3D_MODULES: frozenset[str] = frozenset({"pixar_3d", "claymation", "lego_3d", "skeleton_3d", "zack_d_3d", "crochet_3d"})
+# Empirically A/B-verified 9.5-10/10 on MiniMax-H3-Image H100 ($0.04 MXN/img vs $1.10 Nano Banana):
+H3_VERIFIED_3D_MODULES: frozenset[str] = frozenset({"pixar_3d", "skeleton_3d", "crochet_3d"})
 
 NANO_BANANA_2K_MODEL = "gemini-3.1-flash-image-preview"
 NANO_BANANA_1K_MODEL = "gemini-2.5-flash-image"
@@ -439,8 +441,10 @@ def _build_standard_steps(
     *,
     label_density: str | None = None,
     has_reference: bool = False,
+    style_module: str = "",
 ) -> list[dict[str, Any]]:
     task = "i2i" if has_reference else "t2i"
+    style_key = str(style_module or "").strip().lower()
     if category == "ugc_face":
         return [
             {"provider": "modal_h3_image", "resolution": "1K", "high_res": False, "use_ocr": False, "task": task},
@@ -464,6 +468,12 @@ def _build_standard_steps(
             {"provider": "nano_banana", "resolution": "1K", "high_res": False, "use_ocr": False, "task": task, "models": list(NANO_BANANA_CASCADE_MODELS)},
         ]
     if category == "stylized_3d_character":
+        if style_key in H3_VERIFIED_3D_MODULES:
+            return [
+                {"provider": "modal_h3_image", "resolution": "1K", "high_res": False, "use_ocr": False, "task": task},
+                {"provider": "nano_banana", "resolution": "1K", "high_res": False, "use_ocr": False, "task": task, "models": list(NANO_BANANA_CASCADE_MODELS)},
+                {"provider": "modal_qwen_image", "resolution": "1K", "high_res": False, "use_ocr": False, "task": "t2i"},
+            ]
         return [
             {"provider": "nano_banana", "resolution": "1K", "high_res": False, "use_ocr": False, "task": task, "models": list(NANO_BANANA_CASCADE_MODELS)},
             {"provider": "modal_h3_image", "resolution": "1K", "high_res": False, "use_ocr": False, "task": task},
@@ -579,6 +589,7 @@ def resolve_image_route(
         resolved_category,
         label_density=resolved_density,
         has_reference=has_reference,
+        style_module=style_module,
     )
     cold_applied = False
     reason = f"standard_{resolved_category}"

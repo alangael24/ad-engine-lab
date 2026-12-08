@@ -34,6 +34,8 @@ export const SCENE_CATEGORIES = Object.freeze([
 const SCENE_CATEGORY_SET = new Set(SCENE_CATEGORIES);
 const LABEL_DENSITY_SET = new Set(['none', 'minimal', 'dense']);
 const STYLIZED_3D_MODULES = new Set(['pixar_3d', 'claymation', 'lego_3d', 'skeleton_3d', 'zack_d_3d', 'crochet_3d']);
+// Empirically A/B-verified 9.5-10/10 on MiniMax-H3-Image H100 ($0.04 MXN/img vs $1.10 Nano Banana):
+const H3_VERIFIED_3D_MODULES = new Set(['pixar_3d', 'skeleton_3d', 'crochet_3d']);
 
 export const NANO_BANANA_2K_MODEL = 'gemini-3.1-flash-image-preview';
 export const NANO_BANANA_1K_MODEL = 'gemini-2.5-flash-image';
@@ -240,8 +242,9 @@ export function classifySceneCategory(opts = {}) {
   return { category: 'ugc_face', labelDensity: null, brollPainSensitive: false };
 }
 
-function buildStandardSteps(category, { labelDensity = null, hasReference = false } = {}) {
+function buildStandardSteps(category, { labelDensity = null, hasReference = false, styleModule = '' } = {}) {
   const task = hasReference ? 'i2i' : 't2i';
+  const styleKey = String(styleModule || '').trim().toLowerCase();
   switch (category) {
     case 'ugc_face':
       return [
@@ -266,6 +269,13 @@ function buildStandardSteps(category, { labelDensity = null, hasReference = fals
         { provider: 'nano_banana', resolution: '1K', highRes: false, useOcr: false, task, models: [...NANO_BANANA_CASCADE_MODELS] },
       ];
     case 'stylized_3d_character':
+      if (H3_VERIFIED_3D_MODULES.has(styleKey)) {
+        return [
+          { provider: 'modal_h3_image', resolution: '1K', highRes: false, useOcr: false, task },
+          { provider: 'nano_banana', resolution: '1K', highRes: false, useOcr: false, task, models: [...NANO_BANANA_CASCADE_MODELS] },
+          { provider: 'modal_qwen_image', resolution: '1K', highRes: false, useOcr: false, task: 't2i' },
+        ];
+      }
       return [
         { provider: 'nano_banana', resolution: '1K', highRes: false, useOcr: false, task, models: [...NANO_BANANA_CASCADE_MODELS] },
         { provider: 'modal_h3_image', resolution: '1K', highRes: false, useOcr: false, task },
@@ -366,7 +376,8 @@ export function resolveSmartImageRoute(opts = {}) {
     (Array.isArray(opts.referenceImagesB64) && opts.referenceImagesB64.length > 0)
   );
 
-  let steps = buildStandardSteps(category, { labelDensity, hasReference });
+  const styleModule = opts.styleModule ?? opts.style_module ?? '';
+  let steps = buildStandardSteps(category, { labelDensity, hasReference, styleModule });
   let coldOptimizationApplied = false;
   let reason = `standard_${category}`;
 

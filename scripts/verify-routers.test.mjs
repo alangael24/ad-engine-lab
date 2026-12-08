@@ -117,8 +117,16 @@ test('Smart Image Router implements all 9 empirical benchmark categories verbati
   assert.deepEqual(bio.chain, ['modal_h3_image', 'nano_banana']);
   assert.equal(bio.primary.resolution, '1K');
 
-  // 5. stylized_3d_character (pixar_3d, claymation, lego_3d, skeleton_3d) -> nano_banana (1K) -> modal_h3_image -> modal_qwen_image
-  for (const mod of ['pixar_3d', 'claymation', 'lego_3d', 'skeleton_3d']) {
+  // 5. stylized_3d_character:
+  //    - pixar_3d, skeleton_3d, crochet_3d (verified 9.5-10/10 on H3-Image H100) -> modal_h3_image -> nano_banana -> modal_qwen_image
+  //    - claymation, zack_d_3d, lego_3d -> nano_banana -> modal_h3_image -> modal_qwen_image
+  for (const mod of ['pixar_3d', 'skeleton_3d', 'crochet_3d']) {
+    const r = resolveSmartImageRoute({ styleModule: mod, isProduct: false });
+    assert.equal(r.category, 'stylized_3d_character', `expected stylized_3d_character for ${mod}`);
+    assert.deepEqual(r.chain, ['modal_h3_image', 'nano_banana', 'modal_qwen_image']);
+    assert.equal(r.primary.resolution, '1K');
+  }
+  for (const mod of ['claymation', 'lego_3d', 'zack_d_3d']) {
     const r = resolveSmartImageRoute({ styleModule: mod, isProduct: false });
     assert.equal(r.category, 'stylized_3d_character', `expected stylized_3d_character for ${mod}`);
     assert.deepEqual(r.chain, ['nano_banana', 'modal_h3_image', 'modal_qwen_image']);
@@ -404,7 +412,13 @@ assert ir.resolve_image_route(category="broll_lifestyle")["chain"] == ["modal_h3
 assert ir.resolve_image_route(category="character_consistency")["chain"] == ["modal_h3_image"]
 assert ir.resolve_image_route(category="biocgi_3d")["chain"] == ["modal_h3_image", "nano_banana"]
 
-for mod in ("pixar_3d", "claymation", "lego_3d", "skeleton_3d"):
+for mod in ("pixar_3d", "skeleton_3d", "crochet_3d"):
+    r = ir.resolve_image_route(style_module=mod, is_product=False)
+    assert r["category"] == "stylized_3d_character", mod
+    assert r["chain"] == ["modal_h3_image", "nano_banana", "modal_qwen_image"], mod
+    assert r["primary"]["resolution"] == "1K"
+
+for mod in ("claymation", "lego_3d", "zack_d_3d"):
     r = ir.resolve_image_route(style_module=mod, is_product=False)
     assert r["category"] == "stylized_3d_character", mod
     assert r["chain"] == ["nano_banana", "modal_h3_image", "modal_qwen_image"], mod
@@ -476,7 +490,7 @@ fb_min = ir.analyze_product_label("QUJD", gemini_api_key="", product_hint="artis
 assert fb_min["label_density"] == "minimal"
 
 def fake_vision_http(url, **kwargs):
-    assert "gemini-2.5-flash" in url
+    assert "gemini-4-neon" in url or "gemini-2.5-flash" in url
     return {
         "candidates": [{
             "content": {
