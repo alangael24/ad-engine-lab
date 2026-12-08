@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "include": ["/api/*"],
+  "include": [
+    "/api/*",
+    "/.well-known/*",
+    "/oauth/register",
+    "/oauth/token"
+  ],
   "exclude": []
 }

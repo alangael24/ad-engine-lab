@@ -1,4 +1,5 @@
 import { apiRequest } from './auth-client.js';
+import { renderQrSvg } from './qr-svg.js';
 
 (function () {
   const MAX_FREE_REGENS = 2;
@@ -417,11 +418,43 @@ import { apiRequest } from './auth-client.js';
         if (prod.status === 'succeeded' && data.downloadUrl) {
           clearInterval(timer);
           document.querySelectorAll('[id^="gpuRow-"]').forEach((el) => el.classList.add('done'));
+          const mobileUrl = `${window.location.origin}/ver/?src=${encodeURIComponent(data.downloadUrl)}&title=${encodeURIComponent((state?.title || 'Tu anuncio').slice(0, 56))}`;
+          let qrMarkup = '';
+          try {
+            qrMarkup = renderQrSvg(mobileUrl, { size: 196, margin: 4 });
+          } catch {}
           gpuList.insertAdjacentHTML(
             'beforeend',
-            `<div style="margin-top:16px;text-align:center"><a class="st-btn st-btn-primary" href="${data.downloadUrl}" download style="display:inline-flex;text-decoration:none">Descargar MP4 final ↓</a></div>`,
+            `<div style="margin-top:16px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px">
+              <a class="st-btn st-btn-primary" href="${data.downloadUrl}" download style="display:inline-flex;text-decoration:none">Descargar MP4 final ↓</a>
+              <button type="button" class="st-btn" id="btnShowPhoneQr" style="display:inline-flex;cursor:pointer">📱 Ver en mi teléfono</button>
+            </div>
+            <div id="phoneQrBox" hidden style="margin-top:14px;padding:16px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.12);text-align:center">
+              <div style="font-size:13px;font-weight:600;margin-bottom:8px">Escanea con tu cámara para verlo en 9:16 con guía Reels/TikTok</div>
+              <div style="display:inline-block;padding:10px;background:#fff;border-radius:12px">${qrMarkup}</div>
+              <div style="margin-top:10px;display:flex;justify-content:center;gap:8px;flex-wrap:wrap">
+                <a class="st-btn" href="${mobileUrl}" target="_blank" rel="noopener" style="text-decoration:none;font-size:12px">Abrir vista móvil ↗</a>
+                <button type="button" class="st-btn" id="btnCopyMobileLink" style="font-size:12px;cursor:pointer">Copiar link para WhatsApp</button>
+              </div>
+            </div>`,
           );
-          showToast('¡Tu anuncio está listo para descargar!');
+          const btnQr = document.getElementById('btnShowPhoneQr');
+          const qrBox = document.getElementById('phoneQrBox');
+          const btnCopyMob = document.getElementById('btnCopyMobileLink');
+          if (btnQr && qrBox) {
+            btnQr.addEventListener('click', () => { qrBox.hidden = !qrBox.hidden; });
+          }
+          if (btnCopyMob) {
+            btnCopyMob.addEventListener('click', async () => {
+              try {
+                await navigator.clipboard.writeText(mobileUrl);
+                showToast('Enlace móvil copiado — listo para mandar por WhatsApp.');
+              } catch {
+                showToast('Copia el enlace desde "Abrir vista móvil".');
+              }
+            });
+          }
+          showToast('¡Tu anuncio está listo! Descárgalo o escanéalo en tu teléfono.');
         } else if (prod.status === 'failed') {
           clearInterval(timer);
           showToast(prod.error || 'No se pudo completar el video; tus segundos fueron devueltos.');

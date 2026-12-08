@@ -43,6 +43,9 @@ const staticEntries = [
   "guias",
   "plantilla-guion-anuncio",
   "llms.txt",
+  "mcp",
+  "ver",
+  "oauth",
 ];
 
 // Fail before publishing if the public landing styles are missing.

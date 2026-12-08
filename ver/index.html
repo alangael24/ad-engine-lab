@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Ver anuncio en tu teléfono — CreativeRush</title>
+  <meta name="theme-color" content="#07080b" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: #07080b;
+      color: #f5f6f8;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .shell {
+      position: relative;
+      width: 100%;
+      height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 20%, #141824 0%, #07080b 70%);
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      max-width: calc(100dvh * 9 / 16);
+      max-height: 100dvh;
+      background: #000;
+      overflow: hidden;
+    }
+    @media (min-width: 540px) {
+      .stage {
+        height: min(92dvh, 860px);
+        width: calc(min(92dvh, 860px) * 9 / 16);
+        border-radius: 28px;
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.1);
+      }
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #000;
+    }
+    .topbar {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .topbar > * { pointer-events: auto; }
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(10, 12, 18, 0.68);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #fff;
+      text-decoration: none;
+      max-width: 58%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .btn-glass {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(10, 12, 18, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .btn-glass.active {
+      background: rgba(34, 197, 94, 0.22);
+      border-color: rgba(74, 222, 128, 0.8);
+      color: #bbf7d0;
+    }
+    .unmute-btn {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 25;
+      padding: 13px 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(10, 12, 18, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    }
+    .unmute-btn[hidden] { display: none; }
+    .bottombar {
+      position: absolute;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .bottombar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-primary {
+      background: #fff;
+      color: #090b10;
+      border-color: #fff;
+    }
+    /* Meta Reels / TikTok Safe-Zone Overlay */
+    .safezone {
+      position: absolute;
+      inset: 0;
+      z-index: 12;
+      pointer-events: none;
+    }
+    .safezone[hidden] { display: none; }
+    .sz-top {
+      position: absolute; top: 0; left: 0; right: 0; height: 14%;
+      background: rgba(239, 68, 68, 0.22);
+      border-bottom: 1.5px dashed rgba(248, 113, 113, 0.85);
+      display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; color: #fecaca; text-transform: uppercase;
+    }
+    .sz-right {
+      position: absolute; top: 44%; right: 0; width: 17%; bottom: 22%;
+      background: rgba(239, 68, 68, 0.2);
+      border-left: 1.5px dashed rgba(248, 113, 113, 0.85);
+      display: flex; flex-direction: column; align-items: center; justify-content: space-around; padding: 10px 0;
+      color: rgba(255,255,255,0.75); font-size: 16px;
+    }
+    .sz-bottom {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 22%;
+      background: rgba(239, 68, 68, 0.22);
+      border-top: 1.5px dashed rgba(248, 113, 113, 0.85);
+      display: flex; align-items: flex-start; justify-content: center; padding-top: 6px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; color: #fecaca; text-transform: uppercase;
+    }
+    .sz-safe {
+      position: absolute; top: 14%; left: 5%; right: 17%; bottom: 22%;
+      border: 1.5px dashed rgba(74, 222, 128, 0.78);
+      border-radius: 10px;
+    }
+    .sz-safe::after {
+      content: "ZONA SEGURA REELS / TIKTOK";
+      position: absolute; top: 6px; left: 8px;
+      font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em;
+      color: #86efac; background: rgba(0, 0, 0, 0.55); padding: 2px 6px; border-radius: 4px;
+    }
+    .empty {
+      padding: 28px;
+      text-align: center;
+      max-width: 360px;
+    }
+    .empty h1 { font-size: 18px; margin-bottom: 10px; }
+    .empty p { font-size: 13.5px; color: #9ca3af; line-height: 1.5; margin-bottom: 16px; }
+    .toast {
+      position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 18, 26, 0.92); color: #fff; border: 1px solid rgba(255,255,255,0.16);
+      padding: 8px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      z-index: 40; opacity: 0; transition: opacity 0.2s; pointer-events: none;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="shell" id="shell">
+    <div class="stage" id="stage">
+      <div class="topbar">
+        <a class="brand-pill" href="/estudio/nuevo.html" id="titleLabel">▶ CreativeRush</a>
+        <button type="button" class="btn-glass" id="btnSafeZone">Guía Reels / TikTok</button>
+      </div>
+
+      <video id="vid" playsinline webkit-playsinline autoplay muted loop preload="auto"></video>
+      <button type="button" class="unmute-btn" id="btnUnmute">🔊 Activar sonido</button>
+
+      <div class="safezone" id="safezone" hidden>
+        <div class="sz-top">Zona cubierta (cámara / encabezado)</div>
+        <div class="sz-safe"></div>
+        <div class="sz-right"><span>♥</span><span>💬</span><span>↗</span><span>♪</span></div>
+        <div class="sz-bottom">Zona cubierta (descripción / botón CTA)</div>
+      </div>
+
+      <div class="bottombar">
+        <div class="bottombar-group">
+          <button type="button" class="btn-glass" id="btnPlayPause">⏸ Pausa</button>
+          <button type="button" class="btn-glass" id="btnMuteToggle">🔇</button>
+        </div>
+        <div class="bottombar-group">
+          <button type="button" class="btn-glass" id="btnCopy">Copiar link</button>
+          <a class="btn-glass btn-primary" id="btnDownload" href="#" download>Descargar MP4 ↓</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      const ALLOWED_HOSTS = new Set([
+        'ozkewphfxaohtihxmgoo.supabase.co',
+        'creativerushai.com',
+        'www.creativerushai.com',
+      ]);
+
+      function isSafeMediaUrl(raw) {
+        if (!raw || typeof raw !== 'string') return false;
+        const s = raw.trim();
+        if (s.startsWith('/') && !s.startsWith('//')) return true;
+        try {
+          const u = new URL(s);
+          if (u.protocol !== 'https:') return false;
+          if (ALLOWED_HOSTS.has(u.hostname)) return true;
+          if (u.hostname.endsWith('.ad-engine-lab.pages.dev')) return true;
+          return false;
+        } catch {
+          return false;
+        }
+      }
+
+      const params = new URLSearchParams(location.search);
+      const src = params.get('src') || '';
+      const title = (params.get('title') || 'Vista en teléfono').slice(0, 60);
+      const titleLabel = document.getElementById('titleLabel');
+      titleLabel.textContent = '▶ ' + title;
+      document.title = title + ' — CreativeRush';
+
+      if (!isSafeMediaUrl(src)) {
+        document.getElementById('stage').innerHTML =
+          '<div class="empty"><h1>Enlace de video no válido o expirado</h1>' +
+          '<p>Abre tu proyecto en CreativeRush para generar un enlace móvil nuevo.</p>' +
+          '<a class="btn-glass btn-primary" href="/estudio/nuevo.html">Ir al estudio</a></div>';
+        return;
+      }
+
+      const vid = document.getElementById('vid');
+      const btnUnmute = document.getElementById('btnUnmute');
+      const btnPlayPause = document.getElementById('btnPlayPause');
+      const btnMuteToggle = document.getElementById('btnMuteToggle');
+      const btnSafeZone = document.getElementById('btnSafeZone');
+      const safezone = document.getElementById('safezone');
+      const btnDownload = document.getElementById('btnDownload');
+      const btnCopy = document.getElementById('btnCopy');
+      const toast = document.getElementById('toast');
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => toast.classList.remove('show'), 2200);
+      }
+
+      vid.src = src;
+      btnDownload.href = src;
+
+      function syncButtons() {
+        btnPlayPause.textContent = vid.paused ? '▶ Reproducir' : '⏸ Pausa';
+        btnMuteToggle.textContent = vid.muted ? '🔇' : '🔊';
+        btnUnmute.hidden = !vid.muted;
+      }
+
+      btnUnmute.addEventListener('click', () => {
+        vid.muted = false;
+        vid.currentTime = 0;
+        vid.play().catch(() => {});
+        syncButtons();
+      });
+
+      btnMuteToggle.addEventListener('click', () => {
+        vid.muted = !vid.muted;
+        if (!vid.muted) vid.play().catch(() => {});
+        syncButtons();
+      });
+
+      btnPlayPause.addEventListener('click', () => {
+        if (vid.paused) vid.play().catch(() => {});
+        else vid.pause();
+        syncButtons();
+      });
+
+      vid.addEventListener('click', () => {
+        if (vid.muted) {
+          vid.muted = false;
+          vid.play().catch(() => {});
+        } else if (vid.paused) {
+          vid.play().catch(() => {});
+        } else {
+          vid.pause();
+        }
+        syncButtons();
+      });
+
+      vid.addEventListener('play', syncButtons);
+      vid.addEventListener('pause', syncButtons);
+
+      btnSafeZone.addEventListener('click', () => {
+        const nextHidden = !safezone.hidden;
+        safezone.hidden = nextHidden;
+        btnSafeZone.classList.toggle('active', !nextHidden);
+      });
+
+      btnCopy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(location.href);
+          showToast('Enlace móvil copiado');
+        } catch {
+          showToast('Copia la URL desde tu navegador');
+        }
+      });
+
+      syncButtons();
+    })();
+  </script>
+</body>
+</html>

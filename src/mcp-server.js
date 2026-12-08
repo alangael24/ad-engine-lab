@@ -126,7 +126,7 @@ function jsonRpcResult(id, result, status = 200) {
   );
 }
 
-function jsonRpcError(id, code, message, data = undefined, status = 200) {
+function jsonRpcError(id, code, message, data = undefined, status = 200, extraHeaders = {}) {
   const errObj = { code, message };
   if (data !== undefined) errObj.data = data;
   return mcpJsonResponse(
@@ -136,6 +136,7 @@ function jsonRpcError(id, code, message, data = undefined, status = 200) {
       error: errObj,
     },
     status,
+    extraHeaders,
   );
 }
 
@@ -1091,6 +1092,9 @@ async function toolGetProductionStatus(args, { auth }) {
         }
       : null,
     downloadUrl,
+    mobilePreviewUrl: downloadUrl
+      ? `https://creativerushai.com/ver/?src=${encodeURIComponent(downloadUrl)}&title=${encodeURIComponent((project?.data?.title || 'Tu anuncio').slice(0, 56))}`
+      : null,
     downloadUrlExpiresInSeconds: downloadUrl ? SIGNED_DOWNLOAD_TTL_SECONDS : null,
   };
 }
@@ -1117,7 +1121,12 @@ export function buildDiscoveryPayload() {
     protocol: 'mcp-streamable-http',
     protocolVersion: MCP_PROTOCOL_VERSION,
     endpoint: MCP_ENDPOINT_URL,
-    auth: 'Bearer cr_live_... (create at /api/tokens)',
+    auth: 'OAuth 2.1 (recommended, auto-discovered) or Bearer cr_live_... (create at /api/tokens)',
+    oauth: {
+      protectedResourceMetadata: 'https://creativerushai.com/.well-known/oauth-protected-resource',
+      authorizationServerMetadata: 'https://creativerushai.com/.well-known/oauth-authorization-server',
+      docs: 'https://creativerushai.com/mcp/',
+    },
     tools: MCP_TOOLS.map(({ name, description, authRequired }) => ({
       name,
       description,
@@ -1260,13 +1269,18 @@ export async function handleMcpRequest(context, { db = null, fetchImpl = fetch }
         return jsonRpcError(
           rpcId,
           JSONRPC_ERRORS.UNAUTHORIZED,
-          'Autorización requerida / Unauthorized: esta herramienta requiere un token personal `cr_live_...`. Crea uno en https://creativerushai.com/api/tokens (POST /api/tokens) y envíalo en el header `Authorization: Bearer cr_live_...`.',
+          'Autorización requerida / Unauthorized: conéctate con OAuth en https://creativerushai.com/mcp/ o envía un token personal `Authorization: Bearer cr_live_...`.',
           {
             tool: toolName,
-            authScheme: 'Bearer cr_live_...',
+            authScheme: 'OAuth 2.1 / Bearer cr_live_...',
+            oauthMetadata: 'https://creativerushai.com/.well-known/oauth-protected-resource',
             tokenEndpoint: 'https://creativerushai.com/api/tokens',
           },
           401,
+          {
+            'www-authenticate':
+              'Bearer realm="creativerush", resource_metadata="https://creativerushai.com/.well-known/oauth-protected-resource", scope="mcp ads"',
+          },
         );
       }
     }

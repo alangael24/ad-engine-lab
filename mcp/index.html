@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CreativeRush MCP — Conecta tu asistente de IA</title>
+  <meta name="description" content="Conecta CreativeRush a Claude, Claude Code, Cursor, ChatGPT o Codex por MCP con OAuth en 1 clic. Crea anuncios en video 9:16 con voces LATAM sin salir de tu chat." />
+  <link rel="icon" href="/assets/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --ink: #0a0b0f;
+      --muted: #5a606d;
+      --subtle: #8b919e;
+      --line: #e9ebef;
+      --surface: #f6f7f9;
+      --radius: 24px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.5;
+    }
+    a { color: inherit; }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Sticky Minimal Nav */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(10, 11, 15, 0.06);
+    }
+    .nav-inner {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      text-decoration: none;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .nav-links a { text-decoration: none; transition: color 0.15s; }
+    .nav-links a:hover, .nav-links a.active { color: var(--ink); font-weight: 500; }
+    .nav-cta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 500;
+      text-decoration: none;
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .pill-btn:active { transform: scale(0.98); }
+    .pill-black { background: var(--ink); color: #fff; }
+    .pill-black:hover { background: #22252e; }
+    .pill-outline { background: #fff; color: var(--ink); border-color: var(--line); }
+    .pill-outline:hover { border-color: #c5c9d2; }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 36px;
+    }
+    .eyebrow {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--subtle);
+      margin-bottom: 12px;
+      display: block;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 40px;
+      align-items: end;
+      margin-bottom: 34px;
+    }
+    h1 {
+      font-size: clamp(34px, 4.6vw, 54px);
+      font-weight: 600;
+      letter-spacing: -0.035em;
+      line-height: 1.06;
+    }
+    .hero-sub {
+      font-size: 16px;
+      color: var(--muted);
+      line-height: 1.55;
+      max-width: 440px;
+      justify-self: end;
+    }
+
+    /* Controls bar: Client pills + MCP|CLI toggle */
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+    .client-tabs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .client-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 999px;
+      border: 1.5px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .client-tab:hover { color: var(--ink); background: var(--surface); }
+    .client-tab.active {
+      color: var(--ink);
+      background: #fff;
+      border-color: #2563eb;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.08);
+    }
+    .client-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .mode-switch {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--surface);
+      margin-left: auto;
+    }
+    .mode-btn {
+      padding: 6px 16px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .mode-btn.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Soft Luminous Hero Canvas + Floating Install Card */
+    .canvas {
+      position: relative;
+      border-radius: var(--radius);
+      padding: 72px 24px;
+      min-height: 410px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 18% 22%, rgba(169, 214, 189, 0.62) 0%, transparent 48%),
+        radial-gradient(circle at 82% 28%, rgba(173, 206, 235, 0.68) 0%, transparent 52%),
+        radial-gradient(circle at 52% 88%, rgba(214, 224, 208, 0.72) 0%, transparent 55%),
+        linear-gradient(135deg, #c7d9de 0%, #dbe4de 50%, #c8d7e0 100%);
+    }
+    .canvas::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.0));
+      pointer-events: none;
+    }
+    .install-card {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 520px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      border-radius: 20px;
+      padding: 28px 28px 26px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.12);
+    }
+    .install-card.wide { max-width: 620px; }
+    .install-card h2 {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      margin-bottom: 8px;
+    }
+    .install-card p {
+      font-size: 14.5px;
+      color: var(--muted);
+      line-height: 1.55;
+      margin-bottom: 18px;
+    }
+    .code-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #f6f7f9;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 11px 12px 11px 14px;
+      margin-bottom: 10px;
+      font-family: "Geist Mono", ui-monospace, monospace;
+      font-size: 12.5px;
+      color: #16181f;
+      overflow-x: auto;
+    }
+    .code-line code { white-space: nowrap; overflow-x: auto; }
+    .copy-mini {
+      flex-shrink: 0;
+      padding: 5px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: "Geist", sans-serif;
+    }
+    .copy-mini:hover { background: var(--surface); }
+    .prompt-box {
+      position: relative;
+      background: #f8f9fb;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-family: "Geist Mono", ui-monospace, monospace;
+      font-size: 12.8px;
+      line-height: 1.65;
+      color: #1f2430;
+      white-space: pre-wrap;
+      margin-bottom: 16px;
+    }
+    .prompt-box .hl { color: #2563eb; }
+    .compat-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .compat-badges {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .micro-note {
+      margin-top: 14px;
+      font-size: 12.5px;
+      color: var(--subtle);
+    }
+
+    /* Section 2: Creative Showcase */
+    .section {
+      padding: 96px 0;
+      border-top: 1px solid var(--line);
+    }
+    .section-head {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 36px;
+      align-items: end;
+      margin-bottom: 36px;
+    }
+    .section h2.display {
+      font-size: clamp(28px, 3.6vw, 42px);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    .section-sub {
+      font-size: 15.5px;
+      color: var(--muted);
+      max-width: 420px;
+      justify-self: end;
+    }
+    .showcase-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 20px;
+      margin-bottom: 64px;
+    }
+    .showcase-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 22px;
+    }
+    .chat-sim {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .bubble {
+      padding: 13px 16px;
+      border-radius: 16px;
+      font-size: 14px;
+      line-height: 1.5;
+      max-width: 92%;
+    }
+    .bubble-user {
+      align-self: flex-end;
+      background: #fff;
+      border: 1px solid var(--line);
+      color: var(--ink);
+    }
+    .bubble-ai {
+      align-self: flex-start;
+      background: #0f1117;
+      color: #f3f4f6;
+    }
+    .bubble-ai .tag {
+      display: inline-block;
+      font-family: "Geist Mono", monospace;
+      font-size: 11px;
+      color: #86efac;
+      background: rgba(74, 222, 128, 0.14);
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+    .style-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .style-pill {
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: #fff;
+      border: 1px solid var(--line);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .card-caption h3 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+    .card-caption p { font-size: 14px; color: var(--muted); }
+
+    /* 2x2 Editorial Pillars (ElevenLabs "Your creative partner") */
+    .pillars-wrap {
+      display: grid;
+      grid-template-columns: 0.72fr 1.28fr;
+      gap: 40px;
+      align-items: start;
+    }
+    .pillars-title {
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .pillars-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 36px 40px;
+    }
+    .pillar h3 { font-size: 16px; font-weight: 600; margin-bottom: 7px; }
+    .pillar p { font-size: 14.5px; color: var(--muted); line-height: 1.55; }
+
+    /* FAQ */
+    .faq-wrap {
+      display: grid;
+      grid-template-columns: 0.72fr 1.28fr;
+      gap: 40px;
+      align-items: start;
+    }
+    .faq-list { border-top: 1px solid var(--line); }
+    .faq-item { border-bottom: 1px solid var(--line); }
+    .faq-item summary {
+      list-style: none;
+      padding: 20px 0;
+      font-size: 16px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .faq-item summary::-webkit-details-marker { display: none; }
+    .faq-item summary::after {
+      content: "+";
+      font-size: 20px;
+      color: var(--subtle);
+      font-weight: 400;
+    }
+    .faq-item[open] summary::after { content: "−"; }
+    .faq-body {
+      padding: 0 0 20px;
+      font-size: 14.5px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    /* Bottom Banner */
+    .cta-banner {
+      padding: 80px 0 96px;
+      border-top: 1px solid var(--line);
+      text-align: center;
+    }
+    .cta-banner h2 {
+      font-size: clamp(26px, 3.4vw, 38px);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      margin-bottom: 18px;
+    }
+    .footer {
+      border-top: 1px solid var(--line);
+      padding: 28px 0 40px;
+      font-size: 13.5px;
+      color: var(--subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .footer-links { display: flex; gap: 20px; flex-wrap: wrap; }
+    .footer-links a { text-decoration: none; color: var(--muted); }
+    .footer-links a:hover { color: var(--ink); }
+
+    @media (max-width: 860px) {
+      .hero-grid, .section-head, .showcase-grid, .pillars-wrap, .faq-wrap {
+        grid-template-columns: 1fr;
+        gap: 24px;
+      }
+      .hero-sub, .section-sub { justify-self: start; }
+      .pillars-grid { grid-template-columns: 1fr; gap: 24px; }
+      .nav-links { display: none; }
+      .canvas { padding: 40px 16px; min-height: 340px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <svg width="20" height="20" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="16" height="16" rx="4" stroke="currentColor" stroke-width="1.7" />
+          <path d="M7.2 5.8L12.6 9L7.2 12.2V5.8Z" fill="currentColor" />
+        </svg>
+        <span>CreativeRush</span>
+      </a>
+      <nav class="nav-links" aria-label="Navegación principal">
+        <a href="/estudio/nuevo.html">Estudio</a>
+        <a href="/planes/">Planes</a>
+        <a href="/mcp/" class="active">MCP &amp; CLI</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="pill-btn pill-outline" href="/cuenta/?mode=login">Entrar</a>
+        <a class="pill-btn pill-black" href="/estudio/nuevo.html">Crear anuncio</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <span class="eyebrow">CreativeRush MCP</span>
+        <div class="hero-grid">
+          <h1>Lleva CreativeRush a tu asistente de IA</h1>
+          <p class="hero-sub">
+            Conecta tu espacio de CreativeRush a los asistentes que ya usas. Crea guiones, anuncios en video 9:16, voces LATAM y previews para tu teléfono — todo desde un solo conector.
+          </p>
+        </div>
+
+        <div class="controls">
+          <div class="client-tabs" id="clientTabs" role="tablist" aria-label="Asistentes compatibles">
+            <button class="client-tab active" data-client="claude" role="tab" aria-selected="true" type="button">
+              <span class="client-dot" style="background:#f9ece5;color:#d97757;">✳</span> Claude
+            </button>
+            <button class="client-tab" data-client="claude-code" role="tab" aria-selected="false" type="button">
+              <span class="client-dot" style="background:#f9ece5;color:#d97757;">⌘</span> Claude Code
+            </button>
+            <button class="client-tab" data-client="cursor" role="tab" aria-selected="false" type="button">
+              <span class="client-dot" style="background:#eef0f4;color:#111;">◆</span> Cursor
+            </button>
+            <button class="client-tab" data-client="chatgpt" role="tab" aria-selected="false" type="button">
+              <span class="client-dot" style="background:#eaf7f0;color:#059669;">◎</span> ChatGPT
+            </button>
+            <button class="client-tab" data-client="other" role="tab" aria-selected="false" type="button">
+              <span class="client-dot" style="background:#eef2ff;color:#4f46e5;">⚡</span> Otro cliente
+            </button>
+          </div>
+
+          <div class="mode-switch" role="group" aria-label="Modo de conexión">
+            <button class="mode-btn active" id="btnModeMcp" type="button">MCP</button>
+            <button class="mode-btn" id="btnModeCli" type="button">CLI</button>
+          </div>
+        </div>
+
+        <div class="canvas">
+          <div class="install-card" id="installCard"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <span class="eyebrow">Producción creativa</span>
+        <div class="section-head">
+          <h2 class="display">Crea anuncios en video dentro de tu flujo de trabajo</h2>
+          <p class="section-sub">
+            8 estilos visuales virales, 8 estilos de edición profesional y voces reales LATAM disponibles desde Claude, Cursor, ChatGPT o Codex.
+          </p>
+        </div>
+
+        <div class="showcase-grid">
+          <div class="showcase-card">
+            <div class="chat-sim">
+              <div class="bubble bubble-user">
+                Crea un anuncio de 25 s estilo <strong>Zack D. 3D</strong> para Astaxantina Rovina 12mg explicando qué pasa en tus células a las 3 PM. Usa voz Dra. Elena MX y edición Clinical Authority.
+              </div>
+              <div class="bubble bubble-ai">
+                <div class="tag">✓ Vista previa lista · 0 seg cobrados</div>
+                <div>Generé 4 escenas 9:16 (oficina 3 PM → corte macro anatómico → analogía escudo celular → hero ROVINA 12mg) + audio MX de 22.4 s. ¿Aprobamos y renderizamos el MP4 final con link móvil?</div>
+              </div>
+            </div>
+            <div class="card-caption">
+              <h3>De brief a anuncio listo para pautar</h3>
+              <p>Escribe tu oferta en español natural; el conector arma el guion, las tomas, la voz LATAM y el video final con subtítulos en zona segura.</p>
+            </div>
+          </div>
+
+          <div class="showcase-card">
+            <div>
+              <div style="font-size:12px;font-weight:600;color:var(--subtle);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:12px;">Conceptos incluidos en el conector</div>
+              <div class="style-pills" style="margin-bottom:20px;">
+                <span class="style-pill">UGC Realista</span>
+                <span class="style-pill">Zack D. 3D</span>
+                <span class="style-pill">Skeleton 3D</span>
+                <span class="style-pill">Claymation</span>
+                <span class="style-pill">Crochet Diorama 3D</span>
+                <span class="style-pill">Pixar 3D</span>
+                <span class="style-pill">LEGO 3D</span>
+                <span class="style-pill">Producto Pro</span>
+              </div>
+              <div style="font-size:12px;font-weight:600;color:var(--subtle);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:10px;">Y revisión instantánea en tu celular</div>
+              <p style="font-size:14px;color:var(--muted);line-height:1.55;">
+                Cada video terminado incluye enlace directo <code>/ver/</code> y código QR para abrirlo en pantalla completa 9:16 en tu iPhone o Android con guía de zona segura para Reels y TikTok.
+              </p>
+            </div>
+            <div class="card-caption">
+              <h3>Playbooks probados en Meta Ads y TikTok</h3>
+              <p>Sin prompts genéricos: cada estilo aplica reglas visuales y de cámara diseñadas para retener los primeros 3 segundos.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pillars-wrap">
+          <h2 class="pillars-title">Tu director creativo en cualquier chat</h2>
+          <div class="pillars-grid">
+            <div class="pillar">
+              <h3>Pídelo en español natural</h3>
+              <p>Describe tu producto y ángulo como se lo dirías a una agencia. El asistente elige voces LATAM, ritmo y formato sin formularios eternos.</p>
+            </div>
+            <div class="pillar">
+              <h3>Funciona donde ya trabajas</h3>
+              <p>Conecta por OAuth a Claude, Claude Code, Cursor, ChatGPT o Codex en menos de un minuto. Cero instalaciones locales ni API keys expuestas.</p>
+            </div>
+            <div class="pillar">
+              <h3>Vista previa gratis antes de gastar</h3>
+              <p>Revisa guion, escenas y locución con 0 segundos cobrados. Solo consumes saldo de tu plan cuando apruebas el render MP4 final.</p>
+            </div>
+            <div class="pillar">
+              <h3>Revisa en tu teléfono con 1 escaneo</h3>
+              <p>Recibe tanto el MP4 descargable como la vista móvil 9:16 con guía Reels/TikTok para aprobar el anuncio exactamente como lo verá tu cliente.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container faq-wrap">
+        <div>
+          <span class="eyebrow">Preguntas frecuentes</span>
+          <h2 class="pillars-title">Todo sobre el conector MCP</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>¿Qué es CreativeRush MCP?</summary>
+            <div class="faq-body">
+              Es un servidor remoto oficial bajo el protocolo Model Context Protocol (<code>https://creativerushai.com/api/mcp</code>) que conecta tu cuenta de CreativeRush con Claude, Cursor, ChatGPT o Codex para crear, revisar y renderizar anuncios en video 9:16 directamente desde tu asistente.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>¿Necesito copiar y pegar API keys?</summary>
+            <div class="faq-body">
+              No. El servidor soporta <strong>OAuth 2.1 con PKCE</strong> y registro dinámico automático: haces clic en conectar, inicias sesión en CreativeRush y autorizas en un clic. Si prefieres automatizar scripts o CI, también puedes crear tokens personales <code>cr_live_...</code> desde tu cuenta.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>¿Cuánto cuesta usar CreativeRush desde MCP?</summary>
+            <div class="faq-body">
+              El conector MCP no tiene costo adicional. Usa exactamente los mismos segundos de video de tu plan en CreativeRush, y generar vistas previas (guion, escenas y audio) siempre es gratis hasta que apruebes el render final.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>¿Qué puedo crear una vez conectado?</summary>
+            <div class="faq-body">
+              Puedes consultar voces LATAM, elegir entre 13 formatos probados de anuncios y 8 estilos visuales (UGC, Zack D. 3D, Skeleton 3D, Claymation, Crochet 3D, Pixar 3D, LEGO 3D, Producto Pro), generar vistas previas gratis, renderizar MP4 finales con subtítulos y obtener un link móvil <code>/ver/</code> para revisarlos en tu teléfono.
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>¿Es seguro conectar mi cuenta?</summary>
+            <div class="faq-body">
+              Sí. Tu contraseña nunca se comparte con ningún asistente. Cada conexión OAuth crea un token con alcance limitado a tu espacio de CreativeRush que puedes revocar en un clic cuando quieras.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-banner">
+      <div class="container">
+        <h2>Tu estudio de anuncios IA, ahora en cualquier asistente</h2>
+        <div style="display:flex;justify-content:center;gap:12px;flex-wrap:wrap;">
+          <a class="pill-btn pill-black" href="/estudio/nuevo.html">Abrir CreativeRush Studio</a>
+          <a class="pill-btn pill-outline" href="/planes/">Ver planes en MXN</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <span>© CreativeRush AI · Hecho para marcas y agencias en LATAM</span>
+    <div class="footer-links">
+      <a href="/estudio/nuevo.html">Estudio</a>
+      <a href="/planes/">Planes</a>
+      <a href="/mcp/">MCP</a>
+      <a href="/cuenta/">Cuenta</a>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const MCP_URL = 'https://creativerushai.com/api/mcp';
+      const CLAUDE_DEEPLINK =
+        'https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=CreativeRush&connectorUrl=' +
+        encodeURIComponent(MCP_URL);
+      const CURSOR_CONFIG_B64 = btoa(JSON.stringify({ url: MCP_URL }));
+      const CURSOR_DEEPLINK =
+        'cursor://anysphere.cursor-deeplink/mcp/install?name=creativerush&config=' +
+        encodeURIComponent(CURSOR_CONFIG_B64);
+
+      const CLI_PROMPT =
+`Configura CreativeRush AI para que pueda crear anuncios en video 9:16 con voces LATAM desde aquí.
+1. Agrega el servidor MCP remoto HTTP: ${MCP_URL} (soporta OAuth 2.1 automático sin API keys).
+2. Completa el inicio de sesión en el navegador que se abrirá y autoriza CreativeRush.
+3. Verifica la conexión consultando \`list_ad_formats\` y \`list_voices\`.
+Cuando quede listo, avísame para crear mi primer anuncio.`;
+
+      const CARDS = {
+        claude: `
+          <h2>Agrega CreativeRush a Claude</h2>
+          <p>Haz clic abajo para abrir Claude con el conector prellenado, o ve a <strong>Ajustes → Conectores</strong> y pega la URL del servidor. OAuth en 1 clic, sin API keys y revocable cuando quieras.</p>
+          <div class="card-actions">
+            <a class="pill-btn pill-black" href="${CLAUDE_DEEPLINK}" target="_blank" rel="noopener">Agregar a Claude →</a>
+            <button type="button" class="pill-btn pill-outline" data-copy="${MCP_URL}">Copiar URL MCP</button>
+          </div>
+          <div class="micro-note">Endpoint: <code>${MCP_URL}</code></div>
+        `,
+        'claude-code': `
+          <h2>Agrega CreativeRush a Claude Code</h2>
+          <p>Ejecuta este comando en tu terminal y después corre <code>/mcp</code> dentro de tu sesión para completar el inicio de sesión por OAuth en el navegador.</p>
+          <div class="code-line">
+            <code>claude mcp add --transport http creativerush ${MCP_URL}</code>
+            <button type="button" class="copy-mini" data-copy="claude mcp add --transport http creativerush ${MCP_URL}">Copiar</button>
+          </div>
+          <div class="code-line">
+            <code>/mcp</code>
+            <button type="button" class="copy-mini" data-copy="/mcp">Copiar</button>
+          </div>
+          <div class="micro-note">Sin editar archivos JSON ni copiar API keys.</div>
+        `,
+        cursor: `
+          <h2>Agrega CreativeRush a Cursor</h2>
+          <p>Instala el conector remoto en Cursor en un clic e inicia sesión con tu cuenta de CreativeRush mediante OAuth 2.1. Revocable en cualquier momento.</p>
+          <div class="card-actions">
+            <a class="pill-btn pill-black" href="${CURSOR_DEEPLINK}">Agregar a Cursor →</a>
+            <button type="button" class="pill-btn pill-outline" data-copy="${MCP_URL}">Copiar URL MCP</button>
+          </div>
+          <div class="micro-note">Usa transporte Streamable HTTP con autodescubrimiento OAuth.</div>
+        `,
+        chatgpt: `
+          <h2>Agrega CreativeRush a ChatGPT</h2>
+          <p>En ChatGPT abre <strong>Configuración → Aplicaciones y conectores → Crear conector</strong>, nombra el conector <strong>CreativeRush</strong>, pega la URL y completa el acceso OAuth.</p>
+          <div class="code-line">
+            <code>${MCP_URL}</code>
+            <button type="button" class="copy-mini" data-copy="${MCP_URL}">Copiar URL</button>
+          </div>
+          <div class="micro-note">Autenticación: OAuth 2.1 (autodetectado automáticamente vía RFC 9728).</div>
+        `,
+        other: `
+          <h2>Conecta cualquier cliente MCP</h2>
+          <p>Compatible con cualquier cliente que soporte <strong>MCP Streamable HTTP</strong> (2025-03-26) con OAuth 2.1 + PKCE o token Bearer <code>cr_live_...</code>.</p>
+          <div class="code-line">
+            <code>${MCP_URL}</code>
+            <button type="button" class="copy-mini" data-copy="${MCP_URL}">Copiar URL</button>
+          </div>
+          <div class="micro-note">Metadata OAuth: <code>https://creativerushai.com/.well-known/oauth-protected-resource</code></div>
+        `,
+      };
+
+      let mode = 'mcp';
+      let activeClient = 'claude';
+      const card = document.getElementById('installCard');
+      const tabsEl = document.getElementById('clientTabs');
+      const btnMcp = document.getElementById('btnModeMcp');
+      const btnCli = document.getElementById('btnModeCli');
+
+      function wireCopyButtons() {
+        card.querySelectorAll('[data-copy]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const text = btn.getAttribute('data-copy');
+            const orig = btn.textContent;
+            try {
+              await navigator.clipboard.writeText(text);
+              btn.textContent = '✓ Copiado';
+              setTimeout(() => { btn.textContent = orig; }, 1600);
+            } catch {
+              btn.textContent = 'Copia manualmente';
+              setTimeout(() => { btn.textContent = orig; }, 1600);
+            }
+          });
+        });
+      }
+
+      function render() {
+        tabsEl.style.visibility = mode === 'mcp' ? 'visible' : 'hidden';
+        btnMcp.classList.toggle('active', mode === 'mcp');
+        btnCli.classList.toggle('active', mode === 'cli');
+
+        if (mode === 'cli') {
+          card.classList.add('wide');
+          card.innerHTML = `
+            <h2>Copia y mándale esto a tu agente</h2>
+            <div class="prompt-box">${CLI_PROMPT.replace(MCP_URL, `<span class="hl">${MCP_URL}</span>`)}</div>
+            <div class="compat-row">
+              <div class="compat-badges">
+                <span>◎ Codex</span>
+                <span>⌘ Claude Code</span>
+                <span>⚡ OpenClaw</span>
+                <span>✦ Antigravity</span>
+              </div>
+              <button type="button" class="pill-btn pill-black" id="btnCopyPrompt">Copiar prompt</button>
+            </div>
+          `;
+          document.getElementById('btnCopyPrompt').addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            try {
+              await navigator.clipboard.writeText(CLI_PROMPT);
+              btn.textContent = '✓ Copiado';
+              setTimeout(() => { btn.textContent = 'Copiar prompt'; }, 1600);
+            } catch {}
+          });
+        } else {
+          card.classList.remove('wide');
+          card.innerHTML = CARDS[activeClient] || CARDS.claude;
+          wireCopyButtons();
+        }
+      }
+
+      tabsEl.querySelectorAll('.client-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          activeClient = tab.getAttribute('data-client');
+          tabsEl.querySelectorAll('.client-tab').forEach((t) => {
+            const on = t === tab;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', String(on));
+          });
+          render();
+        });
+      });
+
+      btnMcp.addEventListener('click', () => { mode = 'mcp'; render(); });
+      btnCli.addEventListener('click', () => { mode = 'cli'; render(); });
+      render();
+    })();
+  </script>
+</body>
+</html>
