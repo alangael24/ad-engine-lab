@@ -236,6 +236,7 @@ export async function postStudioPreview(context) {
               styleModule: styleDir.module.id,
               adFormatId: adFormat?.id || null,
               hookAngle: body.hookAngle || null,
+              tone: body.tone || null,
               referenceBlueprint,
               targetSeconds: initialPreview.targetSeconds,
             })

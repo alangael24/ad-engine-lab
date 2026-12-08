@@ -198,8 +198,8 @@ test('generateScriptLab falls back cleanly to editable blueprint template & HTTP
   assert.ok(lab.scenes.length >= 12, `60s listicle should scale to >=12 fast cuts, got ${lab.scenes.length}`);
   assert.equal(lab.quality.passed, true);
 
-  const swapped = applyHookVariant(lab, 'pain_contrarian');
-  assert.equal(swapped.selectedHookAngle, 'pain_contrarian');
+  const swapped = applyHookVariant(lab, 'direct_proof');
+  assert.equal(swapped.selectedHookAngle, 'direct_proof');
   assert.equal(swapped.scenes[0].text, lab.hookVariants[1].text);
 
   // Test GET /api/formats
@@ -227,5 +227,37 @@ test('generateScriptLab falls back cleanly to editable blueprint template & HTTP
   // Prompt builder sanity check
   const sysPrompt = buildCopywriterSystemPrompt({ styleModule: 'zack_d_3d', formatId: 'biocgi_internal_mechanism', targetSeconds: 60 });
   assert.match(sysPrompt, /Mechanism-First/);
+  assert.match(sysPrompt, /PERFORMANCE AGRESIVO/);
+  assert.match(sysPrompt, /deja de culpar al shampoo/i);
+
+  // Reference video preserves its own tone automatically unless overridden
+  const refPrompt = buildCopywriterSystemPrompt({
+    styleModule: 'ugc_realista',
+    targetSeconds: 45,
+    referenceBlueprint: { hook: 'Mira esto', style: 'Documental sereno', beats: [{ frameIds: ['f1'], visual: 'Plano abierto' }] },
+  });
+  assert.match(refPrompt, /FIEL AL TONO DEL VIDEO DE REFERENCIA/);
+
+  // Explicit tone override works even with a reference video
+  const refAggressiveOverride = buildCopywriterSystemPrompt({
+    styleModule: 'ugc_realista',
+    targetSeconds: 45,
+    tone: 'aggressive',
+    referenceBlueprint: { hook: 'Mira esto', style: 'Documental sereno', beats: [{ frameIds: ['f1'], visual: 'Plano abierto' }] },
+  });
+  assert.match(refAggressiveOverride, /PERFORMANCE AGRESIVO/);
+
+  // Weak emotion-announcing / homework hook is caught by Quality Gate
+  const weakHookCheck = scoreScriptQuality(
+    [
+      { text: 'Quita tu regadera ahorita y asómate te va a dar asco', isProduct: false },
+      { text: 'La verdad es que esto me encantó muchísimo.', isProduct: true },
+      { text: 'Pícale aquí abajo hoy.', isProduct: true },
+    ],
+    { targetSeconds: 15, tone: 'aggressive' },
+  );
+  assert.ok(weakHookCheck.issues.some((i) => i.code === 'WEAK_HOOK_FORMULA'));
+  assert.ok(weakHookCheck.issues.some((i) => i.code === 'SOFT_FILLER'));
+
   assert.equal(resolveTargetSceneCount({ targetSeconds: 60, formatId: 'us_vs_them_split' }), 20);
 });

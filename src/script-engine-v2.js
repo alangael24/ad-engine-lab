@@ -48,21 +48,70 @@ export const BANNED_CLICHE_PATTERNS = Object.freeze([
   { id: 'generic_greeting', re: /^(?:hola\s+(?:amigos|a\s+todos|chicos)|bienvenidos|hoy\s+te\s+(?:quiero|vengo\s+a)\s+presentar|en\s+este\s+video)/i, label: 'saludo genérico de comercial' },
 ]);
 
+export const WEAK_HOOK_PATTERNS = Object.freeze([
+  { id: 'announce_emotion', re: /\b(?:te\s+va\s+a\s+dar\s+asco|te\s+va\s+a\s+sorprender|no\s+(?:lo\s+)?vas\s+a\s+creer|te\s+dejar[aá]\s+sin\s+palabras)\b/i, label: 'anuncia la emoción en vez de provocarla' },
+  { id: 'homework_hook', re: /^(?:quita|desenrosca|levanta|revisa|checa)\s+tu\s+\S+.*\b(?:ahorita|ahora\s+mismo)\b/i, label: 'pide tarea física al espectador en vez de mostrar la prueba' },
+]);
+
+export const SOFT_FILLER_PATTERNS = Object.freeze([
+  { id: 'soft_filler', re: /\b(?:la\s+verdad\s+es\s+que|adem[aá]s\s+te\s+cuento|me\s+encant[oó]\s+much[ií]simo|por\s+si\s+no\s+sab[ií]as|te\s+quiero\s+recomendar)\b/i, label: 'muletilla blanda' },
+]);
+
+export const SCRIPT_TONES = Object.freeze({
+  aggressive: Object.freeze({
+    id: 'aggressive',
+    label: 'Performance Agresivo',
+    badge: '🔥 Agresivo',
+    description: 'Cero cortesía, golpe de realidad en 0-2.5s, demolición de objeciones en ráfaga y cierre de aversión a la pérdida.',
+  }),
+  ugc: Object.freeze({
+    id: 'ugc',
+    label: 'UGC Cercano',
+    badge: '💬 UGC',
+    description: 'Conversacional, honesto y natural estilo creador real mexicano en TikTok/Reels.',
+  }),
+  authority: Object.freeze({
+    id: 'authority',
+    label: 'Autoridad Serena',
+    badge: '🎯 Autoridad',
+    description: 'Factual, directo y de alta credibilidad tipo especialista, podcast o Zack D. Films.',
+  }),
+  reference: Object.freeze({
+    id: 'reference',
+    label: 'Igual a la referencia',
+    badge: '📹 Referencia',
+    description: 'Conserva fielmente el tono, ritmo, persona y cadencia del video de referencia subido.',
+  }),
+});
+
+export const DEFAULT_SCRIPT_TONE = 'aggressive';
+
+export function resolveScriptTone(tone, { hasReferenceBlueprint = false } = {}) {
+  const key = String(tone || '').trim().toLowerCase();
+  if (!key) return hasReferenceBlueprint ? 'reference' : DEFAULT_SCRIPT_TONE;
+  if (key === 'reference' || key === 'referencia' || key === 'reference_faithful' || key === 'match_reference') {
+    return 'reference';
+  }
+  if (key === 'ugc' || key === 'ugc_natural' || key === 'cercano') return 'ugc';
+  if (key === 'authority' || key === 'autoridad' || key === 'calm' || key === 'sereno') return 'authority';
+  return 'aggressive';
+}
+
 export const HOOK_ANGLE_META = Object.freeze([
   Object.freeze({
-    id: 'curiosity_gap',
-    label: 'Curiosity Gap',
-    description: 'Pregunta o bucle abierto que obliga a quedarse a ver el giro.',
-  }),
-  Object.freeze({
     id: 'pain_contrarian',
-    label: 'Dolor / Contrarian',
-    description: 'Ataca una frustración exacta o rompe un mito popular del nicho.',
+    label: 'Call-Out Dolor / Enemigo',
+    description: 'Nombra el síntoma exacto y apunta al verdadero culpable (ej. "Si te pasa X, deja de culpar a Y").',
   }),
   Object.freeze({
     id: 'direct_proof',
-    label: 'Prueba Directa',
-    description: 'Abre con resultado visible, experimento o demostración inmediata.',
+    label: 'Prueba Visual Cruda',
+    description: 'Abre directo en evidencia física sin explicar todavía (ej. "Esto salió después de 14 días...").',
+  }),
+  Object.freeze({
+    id: 'curiosity_gap',
+    label: 'Dato Incómodo / Contraste',
+    description: 'Dato duro o comparación absurda que rompe el piloto automático en <2s.',
   }),
 ]);
 
@@ -79,10 +128,11 @@ export function countSpokenWords(text) {
  */
 export function scoreScriptQuality(
   scenes = [],
-  { targetSeconds = 45, formatId = null, styleModule = null } = {},
+  { targetSeconds = 45, formatId = null, styleModule = null, tone = DEFAULT_SCRIPT_TONE } = {},
 ) {
   const list = Array.isArray(scenes) ? scenes.filter((s) => String(s?.text || '').trim().length > 0) : [];
   const format = formatId ? getAdFormatById(formatId) : null;
+  const resolvedTone = resolveScriptTone(tone);
   const issues = [];
   const strengths = [];
   let score = 100;
@@ -125,6 +175,17 @@ export function scoreScriptQuality(
     }
 
     if (idx === 0) {
+      for (const wh of WEAK_HOOK_PATTERNS) {
+        if (wh.re.test(text)) {
+          score -= 12;
+          issues.push({
+            code: 'WEAK_HOOK_FORMULA',
+            sceneIndex: 1,
+            severity: 'high',
+            message: `Hook débil (${wh.label}); abre con síntoma real, dato incómodo o prueba visual directa.`,
+          });
+        }
+      }
       if (words > 14) {
         score -= 12;
         issues.push({
@@ -153,6 +214,20 @@ export function scoreScriptQuality(
         severity: 'low',
         message: `Escena ${idx + 1} es demasiado corta (${words} palabras).`,
       });
+    }
+
+    if (resolvedTone === 'aggressive') {
+      for (const sf of SOFT_FILLER_PATTERNS) {
+        if (sf.re.test(text)) {
+          score -= 6;
+          issues.push({
+            code: 'SOFT_FILLER',
+            sceneIndex: idx + 1,
+            severity: 'medium',
+            message: `Escena ${idx + 1} usa relleno blando (${sf.label}); córtalo para mantener pegada agresiva.`,
+          });
+        }
+      }
     }
   });
 
@@ -251,6 +326,7 @@ export function buildCopywriterSystemPrompt({
   formatId = null,
   targetSeconds = 45,
   referenceBlueprint = null,
+  tone = null,
 } = {}) {
   const normalizedBp =
     referenceBlueprint && typeof referenceBlueprint === 'object'
@@ -258,6 +334,7 @@ export function buildCopywriterSystemPrompt({
         ? referenceBlueprint
         : buildReferenceBlueprint(referenceBlueprint)
       : null;
+  const resolvedTone = resolveScriptTone(tone, { hasReferenceBlueprint: Boolean(normalizedBp) });
   const effectiveFormatId = formatId || normalizedBp?.scriptDNA?.matchedFormatId || null;
   const fmt = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
   const playbook = getConceptPlaybook(styleModule);
@@ -266,27 +343,67 @@ export function buildCopywriterSystemPrompt({
     formatId: effectiveFormatId,
     referenceBlueprint: normalizedBp,
   });
-  const pace = Number(normalizedBp?.pacingDNA?.avgShotSeconds || fmt?.avgCutSeconds || 2.95);
+  const pace = Number(normalizedBp?.pacingDNA?.avgShotSeconds || fmt?.avgCutSeconds || (resolvedTone === 'aggressive' ? 2.6 : 2.95));
   const wordHint =
     normalizedBp?.pacingDNA?.wordsPerShot && normalizedBp.pacingDNA.wordsPerShot > 0
       ? ` (~${normalizedBp.pacingDNA.wordsPerShot} palabras por corte según el WPM de la referencia)`
       : '';
 
+  const refToneLabel = normalizedBp?.scriptDNA?.tone || 'el tono exacto del video de referencia';
+  const refPersonaLabel = normalizedBp?.scriptDNA?.persona || 'la voz/persona observada en la referencia';
+  const toneBlock =
+    resolvedTone === 'reference'
+      ? [
+          'MODO DE TONO ACTIVO: 📹 FIEL AL TONO DEL VIDEO DE REFERENCIA:',
+          `- PRIORIDAD ABSOLUTA: imita con precisión el tono (${refToneLabel}), la persona (${refPersonaLabel}), el nivel de energía, la cadencia hablada y la forma de rematar ideas del video de referencia — NO lo vuelvas más agresivo ni más suave que el original salvo que el brief del cliente lo pida.`,
+          '- Adapta 100% el contenido, ejemplos y beneficios al producto del cliente conservando la misma sensación, estructura narrativa y velocidad de corte del anuncio de referencia.',
+        ]
+      : resolvedTone === 'aggressive'
+        ? [
+            'MODO DE TONO ACTIVO: 🔥 PERFORMANCE AGRESIVO (MÁXIMA CONVERSIÓN EN META/TIKTOK ADS):',
+            '- Cero cortesía, cero relleno blando. PROHIBIDO usar "la verdad es que", "además te cuento", "me encantó muchísimo", "por si no sabías" ni "te quiero recomendar".',
+            '- ESTRUCTURA DE 4 GOLPES OBLIGATORIA:',
+            '  1) GOLPE HOOK (0–2.5 s): frena el pulgar en frío atacando síntoma real, prueba visual cruda o dato incómodo (6–11 palabras).',
+            '  2) ENEMIGO OCULTO + GOLPE AL BOLSILLO/EGO (3–14 s): explica por qué lo que ya compraron falló ("No te falta otro X… el problema real es Y").',
+            '  3) DEMOLICIÓN DE 2–3 OBJECIONES EN RÁFAGA (mitad del video): nombra y destruye en voz alta las dudas que frenan el clic ("¿Crees que [objeción 1]? Al revés…", "¿[objeción 2]? Ni de chiste, en dos minutos…").',
+            '  4) CIERRE DE AVERSIÓN A LA PÉRDIDA (últimos 2–3 cortes): "Tienes dos opciones: seguir con [dolor]… o cambiar hoy con [garantía/oferta]. Pícale aquí abajo antes de que se acabe este lote."',
+          ]
+        : resolvedTone === 'authority'
+          ? [
+              'MODO DE TONO ACTIVO: 🎯 AUTORIDAD SERENA (ALTA CREDIBILIDAD):',
+              '- Habla calmado, factual, técnico-simple y sin gritar (estilo especialista senior, podcast real o Zack D. Films).',
+              '- Convence con causa-efecto clara, mecanismo visible y criterio inteligente — cero exageración ni urgencia falsa.',
+            ]
+          : [
+              'MODO DE TONO ACTIVO: 💬 UGC CERCANO (CONVERSACIONAL MX/LATAM):',
+              '- Habla como un amigo real grabándose en su celular contando un hallazgo que sí le funcionó.',
+              '- Mantén ritmo ágil, honestidad directa y mata 1–2 dudas reales con naturalidad.',
+            ];
+
   const lines = [
     'Eres el mejor copywriter de respuesta directa de e-commerce y Reels/TikTok en México y LATAM.',
-    'Tu ÚNICA obsesión en este paso es escribir un GUION HABLADO adictivo, humano, visual y persuasivo que suene 100% a creador real o mini-documental viral — JAMÁS a locutor de radio ni folleto corporativo.',
+    'Tu ÚNICA obsesión en este paso es escribir un GUION HABLADO que REALMENTE VENDA en pauta fría — jamás un comercial genérico de radio ni un folleto corporativo.',
+    '',
+    ...toneBlock,
+    '',
+    'LEYES DE HOOKS GANADORES (APROBADAS EN PAUTA REAL — CERO HOOKS FLOJOS):',
+    '- PROHIBIDO dar "tarea" al espectador ("Quita tu...", "Revisa tu... ahorita") porque nadie se para a hacerlo viendo el celular en la cama.',
+    '- PROHIBIDO anunciar la emoción ("te va a dar asco", "te va a sorprender", "no lo vas a creer") — PROVÓCALA con el hecho crudo + la imagen.',
+    '- PROHIBIDO abrir con saludos ("Hola amigos", "Bienvenidos", "Hoy te quiero presentar").',
+    '- USA SIEMPRE ESTOS 3 ARQUETIPOS GANADORES en `hookVariants` (adaptados 100% al producto del cliente, 6–11 palabras c/u):',
+    '  1) `pain_contrarian` (Call-out síntoma + enemigo equivocado): Ej. "Si se te cae el cabello al bañarte, deja de culpar al shampoo."',
+    '  2) `direct_proof` (Prueba visual cruda en segundo 0 sin explicar aún): Ej. "Esto salió del agua con la que me bañé catorce días." (visual: evidencia física pegada al lente)',
+    '  3) `curiosity_gap` (Dato incómodo / contraste brutal): Ej. "El agua de tu baño trae más cloro que una alberca."',
     '',
     'REGLAS INQUEBRANTABLES DE COPY:',
-    `1. RITMO VIRAL REAL: escribe EXACTAMENTE ${sceneCount} cortes (~${pace}s por corte para ~${targetSeconds}s totales). Cada corte debe tener entre 6 y 12 palabras habladas (máximo absoluto 14)${wordHint}. Si una idea es larga, divídela en dos cortes consecutivos con tensión.`,
-    '2. HOOK LETAL (Escena 1, 0–3 s): frena el scroll al instante con pregunta de curiosity-gap, verdad contrarian, confesión cruda o prueba visual inmediata. PROHIBIDO abrir con saludos ("Hola amigos", "Bienvenidos", "Hoy te quiero presentar").',
-    '3. HABLA COMO PERSONA REAL EN MÉXICO/LATAM: frases cortas, concretas, sensoriales y cotidianas. Traduce beneficios en imágenes físicas reales (lo que ves, tocas o sientes), nunca en adjetivos vacíos.',
-    '4. CERO CLICHÉS PROHIBIDOS: jamás uses "solución integral", "revolucionario", "innovador", "de la más alta calidad", "transforma tu vida", "no esperes más", "pide el tuyo hoy", "descubre el poder" ni deletrees dominios ("punto com", "punto eme equis").',
-    '5. MICRO-LOOPS DE RETENCIÓN: enlaza los cortes para que el espectador quiera ver el siguiente ("...pero eso no es lo peor", "...hasta que ves lo que pasa por dentro", "...y la razón 3 te va a ahorrar bastante").',
-    '6. CIERRE NATIVO DE REELS/TIKTOK: CTA conversacional ligado a la oferta/garantía real ("Te dejo el link aquí abajo si lo quieres probar", "Mira la oferta aquí abajo antes de que se acabe el lote").',
-    '7. HOOK LAB (3 ÁNGULOS): además del guion principal, entrega 3 variantes de hook alternas (`curiosity_gap`, `pain_contrarian`, `direct_proof`) listas para intercambiar la Escena 1 en 1 clic.',
+    `1. RITMO VIRAL REAL: escribe EXACTAMENTE ${sceneCount} cortes (~${pace}s por corte para ~${targetSeconds}s totales). Cada corte debe tener entre 6 y 11 palabras habladas (máximo absoluto 13)${wordHint}. Si una idea es larga, divídela en dos cortes consecutivos con tensión.`,
+    '2. SINERGIA VISUAL-VERBAL: la imagen muestra la prueba o el contraste MIENTRAS la voz remata la idea (nunca narres de forma aburrida lo obvio).',
+    '3. CERO CLICHÉS PROHIBIDOS: jamás uses "solución integral", "revolucionario", "innovador", "de la más alta calidad", "transforma tu vida", "no esperes más", "pide el tuyo hoy", "descubre el poder" ni deletrees dominios ("punto com", "punto eme equis").',
+    '4. DATOS CONCRETOS > ADJETIVOS: usa números, tiempos exactos y sensaciones físicas ("14 días", "2 minutos sin herramienta", "piel tirante"), nunca adjetivos vacíos.',
+    '5. CIERRE NATIVO QUE CONVIERTE: oferta clara + garantía/riesgo cero + CTA corto ("Pícale aquí abajo...", "Te dejo el link aquí abajo...").',
     '',
     'FORMATO JSON ESTRICTO (devuelve SOLO JSON válido sin markdown):',
-    '{"hookBanner":"TITULAR CORTO MAYUSCULAS MAX 38 CHARS","angleSummary":"1 frase explicando el ángulo ganador","hookVariants":[{"id":"curiosity_gap","label":"Curiosity Gap","text":"hook hablado 6-12 palabras","hookBanner":"BANNER CORTO"},{"id":"pain_contrarian","label":"Dolor / Contrarian","text":"hook hablado 6-12 palabras","hookBanner":"BANNER CORTO"},{"id":"direct_proof","label":"Prueba Directa","text":"hook hablado 6-12 palabras","hookBanner":"BANNER CORTO"}],"beats":[{"role":"hook|agitate|mechanism|proof|turn|payoff|cta","text":"frase hablada 6-12 palabras en español mexicano natural","visualIdea":"descripción breve en español de QUÉ se ve en pantalla en este corte","isProduct":false,"transition":"cut"}]}',
+    '{"hookBanner":"TITULAR CORTO MAYUSCULAS MAX 38 CHARS","angleSummary":"1 frase explicando el ángulo ganador","hookVariants":[{"id":"pain_contrarian","label":"Call-Out Dolor / Enemigo","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"},{"id":"direct_proof","label":"Prueba Visual Cruda","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"},{"id":"curiosity_gap","label":"Dato Incómodo / Contraste","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"}],"beats":[{"role":"hook|agitate|enemy|mechanism|turn|objection|proof|payoff|loss_aversion|cta","text":"frase hablada 6-11 palabras en español mexicano natural","visualIdea":"descripción breve en español de QUÉ se ve en pantalla en este corte","isProduct":false,"transition":"cut"}]}',
   ];
 
   if (fmt) {

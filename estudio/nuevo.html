@@ -211,6 +211,18 @@
             >Quitar guion ×</button>
           </div>
 
+          <div
+            id="scriptToneRow"
+            style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;"
+            aria-label="Tono del guion"
+          >
+            <span style="font-family:'Geist Mono',monospace;font-size:11px;color:#9b9da8;margin-right:2px;">Tono:</span>
+            <button type="button" class="cr-tbtn active" data-tone="aggressive" style="padding:4px 10px;font-size:12px;">🔥 Agresivo</button>
+            <button type="button" class="cr-tbtn" data-tone="ugc" style="padding:4px 10px;font-size:12px;">💬 UGC</button>
+            <button type="button" class="cr-tbtn" data-tone="authority" style="padding:4px 10px;font-size:12px;">🎯 Autoridad</button>
+            <button type="button" class="cr-tbtn" data-tone="reference" id="btnToneRef" hidden style="padding:4px 10px;font-size:12px;">📹 Igual a referencia</button>
+          </div>
+
           <div id="hookVariantRow" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:12px;"></div>
 
           <div id="scriptBeatsList" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto;padding-right:2px;"></div>

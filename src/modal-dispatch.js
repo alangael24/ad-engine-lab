@@ -22,6 +22,7 @@ import {
   buildBlueprintTemplateScript,
   buildCopywriterSystemPrompt,
   buildStoryboardDirectorPrompt,
+  resolveScriptTone,
   resolveTargetSceneCount,
   scoreScriptQuality,
 } from './script-engine-v2.js';
@@ -334,6 +335,7 @@ export async function generateScriptWithOpenAI(
     styleModule = 'ugc_realista',
     adFormatId = null,
     hookAngle = null,
+    tone = null,
     referenceBlueprint = null,
     targetSeconds = 35,
     fetchImpl = fetch,
@@ -349,6 +351,7 @@ export async function generateScriptWithOpenAI(
         ? referenceBlueprint
         : buildReferenceBlueprint(referenceBlueprint)
       : null;
+  const resolvedTone = resolveScriptTone(tone, { hasReferenceBlueprint: Boolean(normalizedBlueprint) });
 
   const effectiveFormatId = adFormatId || normalizedBlueprint?.scriptDNA?.matchedFormatId || null;
   const format = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
@@ -371,6 +374,7 @@ export async function generateScriptWithOpenAI(
     formatId: format?.id || null,
     targetSeconds,
     referenceBlueprint: normalizedBlueprint,
+    tone: resolvedTone,
   });
   const copyUserPrompt = [
     `Brief del cliente: ${cleanBrief.slice(0, 2200)}`,
@@ -429,6 +433,7 @@ export async function generateScriptWithOpenAI(
     targetSeconds,
     formatId: format?.id || null,
     styleModule: effectiveStyle,
+    tone: resolvedTone,
   });
 
   if (!quality.passed && quality.issues.some((i) => i.severity === 'high')) {
@@ -465,6 +470,7 @@ export async function generateScriptWithOpenAI(
         targetSeconds,
         formatId: format?.id || null,
         styleModule: effectiveStyle,
+        tone: resolvedTone,
       });
       if (candidate.length >= 2 && candidateQuality.score >= quality.score) {
         normalizedBeats = candidate;
@@ -543,6 +549,7 @@ export async function generateScriptWithOpenAI(
   let result = {
     source: 'llm_v2',
     provider: stage1.provider,
+    tone: resolvedTone,
     adFormatId: format?.id || null,
     adFormatName: format?.name || null,
     scriptFramework: normalizedBlueprint?.scriptDNA?.persuasionFramework || format?.scriptFramework || null,
@@ -575,6 +582,7 @@ export async function generateScriptLab(
     styleModule = null,
     adFormatId = null,
     hookAngle = null,
+    tone = null,
     referenceBlueprint = null,
     targetSeconds = 45,
     fetchImpl = fetch,
@@ -587,6 +595,7 @@ export async function generateScriptLab(
         ? referenceBlueprint
         : buildReferenceBlueprint(referenceBlueprint)
       : null;
+  const resolvedTone = resolveScriptTone(tone, { hasReferenceBlueprint: Boolean(normalizedBlueprint) });
   const effectiveFormatId = adFormatId || normalizedBlueprint?.scriptDNA?.matchedFormatId || null;
   const format = effectiveFormatId ? getAdFormatById(effectiveFormatId) : null;
   const resolvedStyle =
@@ -600,6 +609,7 @@ export async function generateScriptLab(
     styleModule: resolvedStyle,
     adFormatId: format?.id || null,
     hookAngle,
+    tone: resolvedTone,
     referenceBlueprint: normalizedBlueprint,
     targetSeconds,
     fetchImpl,
@@ -616,6 +626,7 @@ export async function generateScriptLab(
     targetSeconds,
     referenceBlueprint: normalizedBlueprint,
   });
+  fallback = { ...fallback, tone: resolvedTone };
   if (hookAngle) {
     fallback = applyHookVariant(fallback, hookAngle);
   }

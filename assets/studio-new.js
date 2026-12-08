@@ -23,6 +23,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
   let pickedStyle = null; // null = 100% free style by default!
   let pickedFormat = null; // optional E-com Ad Format Blueprint from /formatos/
   let scriptLabState = null; // optional pre-approved Script Lab v2 scenes + hookVariants
+  let selectedScriptTone = null; // null = auto ('reference' when ref attached, otherwise 'aggressive')
   let selectedVoiceShort = 'Sofía';
   let selectedDurLabel = '1 min';
   let productAttachment = null;
@@ -452,6 +453,16 @@ import { getAuthClient, apiRequest } from './auth-client.js';
           : `Plantilla editable (${scriptLabState.adFormatName || 'Blueprint'})`;
     }
 
+    const effectiveTone = selectedScriptTone || scriptLabState.tone || (refBlueprintState ? 'reference' : 'aggressive');
+    const refToneBtn = $('btnToneRef');
+    if (refToneBtn) refToneBtn.hidden = !refBlueprintState;
+    document.querySelectorAll('#scriptToneRow button[data-tone]').forEach((btn) => {
+      const isOn = btn.dataset.tone === effectiveTone;
+      btn.style.background = isOn ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.03)';
+      btn.style.borderColor = isOn ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.12)';
+      btn.style.color = isOn ? '#fff' : '#9b9da8';
+    });
+
     const hookRow = $('hookVariantRow');
     if (hookRow) {
       hookRow.innerHTML = '';
@@ -527,6 +538,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
           targetSeconds: selectedTargetSeconds,
           adFormatId: pickedFormat?.id || scriptLabState.adFormatId || null,
           styleModule: pickedStyle?.mod || scriptLabState.styleModule || null,
+          tone: selectedScriptTone || scriptLabState.tone || (refBlueprintState ? 'reference' : 'aggressive'),
         }),
       });
       const data = await res.json();
@@ -560,6 +572,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
           brief,
           adFormatId: pickedFormat?.id || null,
           styleModule: pickedStyle?.mod && pickedStyle.mod !== 'free' ? pickedStyle.mod : null,
+          ...(selectedScriptTone ? { tone: selectedScriptTone } : {}),
           ...(refBlueprintState ? { referenceBlueprint: refBlueprintState } : {}),
           targetSeconds: selectedTargetSeconds,
         }),
@@ -583,6 +596,17 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       if (btn) btn.disabled = false;
     }
   }
+
+  document.querySelectorAll('#scriptToneRow button[data-tone]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedScriptTone = btn.dataset.tone || 'aggressive';
+      if (scriptLabState) {
+        scriptLabState.tone = selectedScriptTone;
+        renderScriptLabPanel();
+      }
+      runScriptLab();
+    });
+  });
 
   $('btnScriptLab')?.addEventListener('click', runScriptLab);
   $('btnRegenScriptLab')?.addEventListener('click', runScriptLab);

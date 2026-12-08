@@ -15,8 +15,10 @@ import { generateScriptLab } from '../../src/modal-dispatch.js';
 import { buildReferenceBlueprint } from '../../src/reference-blueprint.js';
 import {
   HOOK_ANGLE_META,
+  SCRIPT_TONES,
   applyHookVariant,
   buildBlueprintTemplateScript,
+  resolveScriptTone,
   scoreScriptQuality,
 } from '../../src/script-engine-v2.js';
 
@@ -91,12 +93,14 @@ export async function onRequestPost(context) {
         targetSeconds: Number(body?.targetSeconds || 45),
         formatId: body?.adFormatId || null,
         styleModule: body?.styleModule || null,
+        tone: body?.tone || null,
       });
       return json({ ok: true, quality });
     }
 
     const brief = String(body?.brief || '').trim();
     const hookAngle = body?.hookAngle ? String(body.hookAngle).trim() : null;
+    const requestedTone = body?.tone ? String(body.tone).trim() : null;
     const targetSeconds = Math.max(15, Math.min(180, Number(body?.targetSeconds || 45) || 45));
 
     // Resolve inline referenceBlueprint / referenceAnalysis (available even without auth for blueprint preview)
@@ -105,6 +109,7 @@ export async function onRequestPost(context) {
     let styleModule = body?.styleModule ? String(body.styleModule).trim() : referenceBlueprint?.visualDNA?.recommendedStyleModule || null;
 
     if (action === 'blueprint') {
+      const resolvedTone = resolveScriptTone(requestedTone, { hasReferenceBlueprint: Boolean(referenceBlueprint) });
       let result = buildBlueprintTemplateScript({
         brief,
         formatId: adFormatId || 'ugc_pas_confession',
@@ -112,9 +117,11 @@ export async function onRequestPost(context) {
         targetSeconds,
         referenceBlueprint,
       });
+      result = { ...result, tone: resolvedTone };
       if (hookAngle) result = applyHookVariant(result, hookAngle);
       return json({
         ok: true,
+        tones: Object.values(SCRIPT_TONES),
         hookAngles: HOOK_ANGLE_META,
         ...(referenceBlueprint ? { referenceBlueprint } : {}),
         script: result,
@@ -150,6 +157,7 @@ export async function onRequestPost(context) {
       }
     }
 
+    const resolvedTone = resolveScriptTone(requestedTone, { hasReferenceBlueprint: Boolean(referenceBlueprint) });
     if (!isAuthed) {
       let preview = buildBlueprintTemplateScript({
         brief,
@@ -158,10 +166,12 @@ export async function onRequestPost(context) {
         targetSeconds,
         referenceBlueprint,
       });
+      preview = { ...preview, tone: resolvedTone };
       if (hookAngle) preview = applyHookVariant(preview, hookAngle);
       return json({
         ok: true,
         requiresAuthForLlm: true,
+        tones: Object.values(SCRIPT_TONES),
         hookAngles: HOOK_ANGLE_META,
         ...(referenceBlueprint ? { referenceBlueprint } : {}),
         script: preview,
@@ -173,12 +183,14 @@ export async function onRequestPost(context) {
       styleModule,
       adFormatId,
       hookAngle,
+      tone: resolvedTone,
       referenceBlueprint,
       targetSeconds,
     });
 
     return json({
       ok: true,
+      tones: Object.values(SCRIPT_TONES),
       hookAngles: HOOK_ANGLE_META,
       ...(referenceBlueprint ? { referenceBlueprint } : {}),
       script: result,
