@@ -112,9 +112,12 @@ class H3ImageRunner:
     def start(self) -> None:
         if self.runner is not None:
             return
+        import gc
+        t0 = time.perf_counter()
         os.environ.setdefault("DTYPE", "BF16")
         os.environ.setdefault("SENSITIVE_LAYER_DTYPE", "BF16")
         os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+        os.environ.setdefault("TORCHINDUCTOR_COMPILE_THREADS", "1")
         if str(self.lightx2v_dir) not in sys.path:
             sys.path.insert(0, str(self.lightx2v_dir))
 
@@ -142,6 +145,25 @@ class H3ImageRunner:
         })
         self.runner = build_runner(startup_config)
         get_model_spec("minimax_h3_image").prepare_runner(self.runner, _DummyImgArgs(self.model_dir))
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+                torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
+                self.vram_alloc_gb = round(torch.cuda.memory_allocated() / 1e9, 2)
+                self.vram_reserved_gb = round(torch.cuda.memory_reserved() / 1e9, 2)
+        except Exception:
+            self.vram_alloc_gb = None
+            self.vram_reserved_gb = None
+        self.load_seconds = round(time.perf_counter() - t0, 2)
+        self.boot_ts = round(time.time(), 2)
+        print(
+            f"[H3ImageWorker] ready load_s={self.load_seconds} "
+            f"vram_alloc_gb={self.vram_alloc_gb} vram_reserved_gb={self.vram_reserved_gb}",
+            flush=True,
+        )
 
     def generate(self, payload: dict[str, Any]) -> dict[str, Any]:
         prompt = str(payload.get("prompt") or "").strip()

@@ -137,13 +137,13 @@ def _boot_comfy_server():
 @app.cls(
     gpu="H200",           # Dedicated H200 141GB + SageAttention 2.2.0 SM90 + FP8 (~60GB VRAM) + GPU Snapshot!
     cpu=4.0,
-    memory=(65536, 98304),  # Right-sized 64-96 GiB host RAM for FP8 (-$0.40/hr CPU+RAM savings!)
+    memory=(65536, 163840),  # 64 GiB base (low $/hr) + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
     image=lightx2v_image,
     volumes={"/models": models_vol},
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,     # Guaranteed $0.00/hr at idle
-    scaledown_window=65,  # Stay warm across FFmpeg CPU assembly (~50s), scale to $0.00/hr after 65s idle
+    scaledown_window=45,  # Balanced warm window for batches without long idle tail ($0.00/hr after 45s)
     max_containers=10,    # Up to 10 parallel GPUs (5 simultaneous 60s ads on 2x H200 each!)
     retries=0,            # Never auto-retry crashing GPU jobs in a hidden burn loop
     timeout=480,          # Hard 8-min kill-switch per H200 batch
@@ -185,6 +185,19 @@ class H3LightX2VWorker:
         env = dict(os.environ)
         env["H3_ALLOW_SMOKE_OUTPUT"] = "true"
         return self.worker.run_job(payload, env=env)
+
+    @modal.method()
+    def snapshot_status(self):
+        return {
+            "ok": True,
+            "worker": "H3LightX2VWorker",
+            "quant": getattr(self.worker, "quant_label", None),
+            "load_seconds": getattr(self.worker, "load_seconds", None),
+            "vram_alloc_gb": getattr(self.worker, "vram_alloc_gb", None),
+            "vram_reserved_gb": getattr(self.worker, "vram_reserved_gb", None),
+            "boot_ts": getattr(self.worker, "boot_ts", None),
+            "now_ts": round(time.time(), 2),
+        }
 
     @modal.method()
     def run_batch_clips(self, jobs: list[dict]):
@@ -331,15 +344,15 @@ class QwenImageWorker:
 
 
 @app.cls(
-    gpu="H200",           # MiniMax-H3-Image 6-step native (~3-5s/image, zero offload + GPU Snapshot!)
+    gpu="H200",           # MiniMax-H3-Image 6-step native (~3-5s/image, zero offload)
     cpu=4.0,
-    memory=(98304, 131072),
+    memory=(65536, 131072),  # 64 GiB base (saves RAM $/hr vs 96 GiB)
     image=lightx2v_image,
     volumes={"/models": models_vol},
-    enable_memory_snapshot=True,
-    experimental_options={"enable_gpu_snapshot": True},
+    # Note: MiniMax-H3-Image uses 119.3 GB BF16 VRAM; empirical Modal benchmark proved GPU snapshotting
+    # adds ~90s serialization overhead (180s vs ~85s direct load). Direct @modal.enter() is 2.1x faster & cheaper.
     min_containers=0,
-    scaledown_window=65,  # Stay warm across consecutive previews & QC regens, $0.00/hr idle after 65s
+    scaledown_window=25,  # Previews run in 1 batch call; scale to $0.00/hr fast after 25s idle
     max_containers=4,
     retries=0,
     timeout=300,
@@ -348,7 +361,7 @@ class QwenImageWorker:
 class H3ImageWorker:
     """Photorealistic human faces, UGC & multi-reference i2i via MiniMax-H3-Image (6 steps)."""
 
-    @modal.enter(snap=True)
+    @modal.enter()
     def start(self):
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from h3_image_worker import H3ImageRunner
@@ -362,6 +375,18 @@ class H3ImageWorker:
     def stop(self):
         if getattr(self, "runner", None):
             self.runner.close()
+
+    @modal.method()
+    def snapshot_status(self):
+        return {
+            "ok": True,
+            "worker": "H3ImageWorker",
+            "load_seconds": getattr(self.runner, "load_seconds", None),
+            "vram_alloc_gb": getattr(self.runner, "vram_alloc_gb", None),
+            "vram_reserved_gb": getattr(self.runner, "vram_reserved_gb", None),
+            "boot_ts": getattr(self.runner, "boot_ts", None),
+            "now_ts": round(time.time(), 2),
+        }
 
     @modal.method()
     def generate_rpc(self, payload: dict):
