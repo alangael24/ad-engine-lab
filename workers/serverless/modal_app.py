@@ -42,9 +42,10 @@ lightx2v_image = (
         "MAX_JOBS": "8",
     })
     .run_commands(
-        "pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128",
+        # Pin torch==2.9.1+cu128 to match sgl-kernel==0.3.21 Hopper SM90 CUTLASS FP8 + fused RMSNorm ABI!
+        "pip install --no-cache-dir torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cu128",
         "git clone --depth 1 https://github.com/ModelTC/LightX2V.git /opt/LightX2V",
-        "grep -viE '^(torch|torchvision|torchaudio)([=<>! ]|$)' /opt/LightX2V/requirements.txt > /tmp/lx2v_req.txt && pip install --no-cache-dir -r /tmp/lx2v_req.txt safetensors einops av 'imageio[ffmpeg]' 'fastapi[standard]' sgl-kernel",
+        "grep -viE '^(torch|torchvision|torchaudio)([=<>! ]|$)' /opt/LightX2V/requirements.txt > /tmp/lx2v_req.txt && pip install --no-cache-dir -r /tmp/lx2v_req.txt safetensors einops av 'imageio[ffmpeg]' 'fastapi[standard]' sgl-kernel==0.3.21",
         "CC=gcc CXX=g++ pip install --no-cache-dir --no-build-isolation git+https://github.com/thu-ml/SageAttention.git || pip install --no-cache-dir sageattention || true",
         "python -c 'import torch; print(\"CUDA128 OK:\", torch.__version__, torch.version.cuda)'",
     )
