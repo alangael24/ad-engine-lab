@@ -133,8 +133,14 @@ function paintStoryQuestions() {
 }
 
 function syncMemory3Visibility() {
-  const hasValue = Boolean(String(form.elements.memory3?.value || '').trim());
-  if (hasValue) {
+  const hasM2 = Boolean(String(form.elements.memory2?.value || '').trim());
+  const hasM3 = Boolean(String(form.elements.memory3?.value || '').trim());
+  if (hasM2 || hasM3) {
+    $('#quiz-memory2-chapter').hidden = false;
+    $('#quiz-add-memory2').hidden = true;
+    $('#quiz-add-memory3').hidden = hasM3;
+  }
+  if (hasM3) {
     $('#quiz-memory3-chapter').hidden = false;
     $('#quiz-add-memory3').hidden = true;
   }
@@ -387,7 +393,20 @@ for (const backBtn of $$('[data-quiz-back]')) {
   });
 }
 
-// Add / remove optional 3rd memory chapter
+// Add / remove optional 2nd & 3rd memory chapters
+$('#quiz-add-memory2').addEventListener('click', () => {
+  $('#quiz-memory2-chapter').hidden = false;
+  $('#quiz-add-memory2').hidden = true;
+  if ($('#quiz-memory3-chapter').hidden) $('#quiz-add-memory3').hidden = false;
+  form.elements.memory2.focus();
+});
+$('#quiz-remove-memory2').addEventListener('click', () => {
+  form.elements.memory2.value = '';
+  $('#quiz-memory2-chapter').hidden = true;
+  $('#quiz-add-memory2').hidden = false;
+  if ($('#quiz-memory3-chapter').hidden) $('#quiz-add-memory3').hidden = true;
+  persistState();
+});
 $('#quiz-add-memory3').addEventListener('click', () => {
   $('#quiz-memory3-chapter').hidden = false;
   $('#quiz-add-memory3').hidden = true;
@@ -396,7 +415,7 @@ $('#quiz-add-memory3').addEventListener('click', () => {
 $('#quiz-remove-memory3').addEventListener('click', () => {
   form.elements.memory3.value = '';
   $('#quiz-memory3-chapter').hidden = true;
-  $('#quiz-add-memory3').hidden = false;
+  $('#quiz-add-memory3').hidden = $('#quiz-memory2-chapter').hidden;
   persistState();
 });
 

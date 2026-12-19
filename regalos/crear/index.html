@@ -121,9 +121,9 @@
 
       <!-- STEP 2: STORY DETAILS -->
       <section class="quiz-step quiz-step--card" data-quiz-panel="2" aria-labelledby="step2-title" hidden>
-        <p class="eyebrow">PASO 3 DE 4 · 2 MINUTOS</p>
-        <h1 id="step2-title">Arma los momentos de su película</h1>
-        <p class="quiz-lead">Con 2 o 3 recuerdos breves (1 o 2 frases cada uno) construimos el arco completo de su película, el título y tu póster gratis.</p>
+        <p class="eyebrow">PASO 3 DE 4 · 1 MINUTO</p>
+        <h1 id="step2-title">Cuéntanos su historia</h1>
+        <p class="quiz-lead">Con 1 o 2 frases basta para crear su título y tu póster 3D gratis.</p>
 
         <div class="quiz-field-pair">
           <label>
@@ -141,25 +141,27 @@
             <span class="quiz-chapter-badge">MOMENTO 1 · EL COMIENZO</span>
             <span class="quiz-chapter-req">Obligatorio</span>
           </div>
-          <div id="quiz-memory1-guide" class="memory-guide"></div>
           <label>
             <span id="quiz-memory1-question">¿Qué recuerdo juntos convertirías en la primera escena?</span>
+            <div id="quiz-memory1-guide" class="memory-guide"></div>
             <textarea name="memory1" maxlength="300" required rows="3" placeholder="Ej. Aquel domingo en el café donde empezó todo…"></textarea>
           </label>
-          <p id="quiz-memory1-hint" class="helper">Un lugar, una frase o un pequeño detalle bastan para que la historia sea 100% suya.</p>
+          <p id="quiz-memory1-hint" class="helper">Un lugar, una frase o un pequeño detalle bastan.</p>
         </div>
 
-        <div class="quiz-chapter">
+        <button type="button" class="quiz-add-memory-btn" id="quiz-add-memory2">+ Agregar un 2do recuerdo (ideal para película de 2 min)</button>
+
+        <div class="quiz-chapter" id="quiz-memory2-chapter" hidden>
           <div class="quiz-chapter-head">
-            <span class="quiz-chapter-badge">MOMENTO 2 · OTRO RECUERDO O DETALLE SUYO</span>
-            <span class="quiz-chapter-rec">Ideal para 2 min</span>
+            <span class="quiz-chapter-badge">MOMENTO 2 · OTRO RECUERDO</span>
+            <button type="button" class="quiz-remove-chapter" id="quiz-remove-memory2">Quitar</button>
           </div>
-          <div id="quiz-memory2-guide" class="memory-guide"></div>
           <label>
             <span id="quiz-memory2-question">¿Qué otro momento, viaje o costumbre solo ustedes entienden?</span>
+            <div id="quiz-memory2-guide" class="memory-guide"></div>
             <textarea name="memory2" maxlength="300" rows="3" placeholder="Ej. Cada viernes cocinamos pizza y siempre peleamos en broma por el último pedazo…"></textarea>
           </label>
-          <p id="quiz-memory2-hint" class="helper">Con dos momentos distintos tu película de 2 minutos fluye como una verdadera historia. Si prefieres la de 1 minuto ($200), puedes dejarlo vacío.</p>
+          <p id="quiz-memory2-hint" class="helper">Ideal para conectar dos momentos en la película de 2 minutos ($300).</p>
         </div>
 
         <div class="quiz-chapter" id="quiz-memory3-chapter" hidden>
@@ -173,7 +175,7 @@
           </label>
         </div>
 
-        <button type="button" class="quiz-add-memory-btn" id="quiz-add-memory3">+ Agregar un 3er recuerdo para tu película (opcional)</button>
+        <button type="button" class="quiz-add-memory-btn" id="quiz-add-memory3" hidden>+ Agregar un 3er recuerdo (opcional)</button>
 
         <div class="quiz-chapter quiz-chapter--closing">
           <div class="quiz-chapter-head">
