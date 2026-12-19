@@ -20,9 +20,9 @@ const el=(tag,text,className)=>{const n=document.createElement(tag);if(text!=nul
 function fact(name,value){const box=el('div','');box.append(el('dt',name),el('dd',String(value??'—')));$('#facts').append(box);}
 function stopPolling(){if(pollTimer){clearTimeout(pollTimer);pollTimer=null;}}
 function readVoiceSelection(){
- const raw=String($('#pipe-voice').value||'qwen3_tts:latam_narrador_pixar');
+ const raw=String($('#pipe-voice').value||'qwen3_tts:latam_documental_profundo');
  const [voiceProvider,voiceId]=raw.split(':');
- return {voiceProvider:voiceProvider||'qwen3_tts',voiceId:voiceId||'latam_narrador_pixar'};
+ return {voiceProvider:voiceProvider||'qwen3_tts',voiceId:voiceId||'latam_documental_profundo'};
 }
 function collectSceneEdits(){
  const edits={};

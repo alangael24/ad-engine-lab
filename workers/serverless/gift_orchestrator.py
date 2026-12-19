@@ -71,8 +71,8 @@ def _resolve_gift_bgm_path(bgm_file: str | None) -> Path | None:
 GIFT_PIPELINE_VERSION = "gift-pixar-v1"
 MAX_CANDIDATE_BYTES = 48 * 1024 * 1024  # Safe margin below 50 MiB gift limit
 
-DEFAULT_GIFT_VOICE_MALE = "latam_narrador_pixar"
-DEFAULT_GIFT_VOICE_FEMALE = "latam_ugc_chica_mx"
+DEFAULT_GIFT_VOICE_MALE = "latam_documental_profundo"
+DEFAULT_GIFT_VOICE_FEMALE = "latam_mama_real_mx"
 DEFAULT_GIFT_VOICE_WARM = "latam_documental_profundo"
 DEFAULT_GIFT_BGM_BY_EMOTION = {
     "love": "emotional_piano.mp3",
@@ -942,10 +942,8 @@ def run_gift_prepare_preview(
             http_json_fn=http_json_fn,
         )
 
-        # Voice selection: prefer explicit payload, else MiniMax if key set & requested, else Qwen3-TTS
-        default_qwen_voice = (
-            DEFAULT_GIFT_VOICE_FEMALE if plan["narratorGender"] == "female" else DEFAULT_GIFT_VOICE_MALE
-        )
+        # Voice selection: default to Gabriel (`latam_documental_profundo`) on Qwen3-TTS unless explicitly overridden
+        default_qwen_voice = DEFAULT_GIFT_VOICE_WARM
         voice_provider = str(
             payload.get("voiceProvider")
             or ("minimax" if (minimax_key and os.environ.get("GIFT_PREFER_MINIMAX") == "true") else "qwen3_tts")
