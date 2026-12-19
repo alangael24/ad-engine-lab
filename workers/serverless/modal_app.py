@@ -22,6 +22,7 @@ orchestrator_image = (
     .pip_install("fastapi[standard]", "pillow")
     .add_local_file("workers/serverless/ad_orchestrator.py", "/opt/creativerush/workers/serverless/ad_orchestrator.py")
     .add_local_file("workers/serverless/gift_orchestrator.py", "/opt/creativerush/workers/serverless/gift_orchestrator.py")
+    .add_local_file("workers/serverless/gift_gemini_web.py", "/opt/creativerush/workers/serverless/gift_gemini_web.py")
     .add_local_file("workers/serverless/native_overlays.py", "/opt/creativerush/workers/serverless/native_overlays.py")
     .add_local_file("workers/serverless/image_router.py", "/opt/creativerush/workers/serverless/image_router.py")
     .add_local_file("workers/serverless/editing_styles.py", "/opt/creativerush/workers/serverless/editing_styles.py")

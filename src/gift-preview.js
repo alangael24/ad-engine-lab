@@ -5,6 +5,15 @@ import { signed } from './studio.js';
 const DEFAULT_TEXT_MODELS = ['gemini-helium', 'gemini-2.5-flash', 'gemini-2.0-flash'];
 const DEFAULT_POSTER_MODELS = ['gemini-nano-banana-3', 'gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'];
 const MAX_PREVIEWS_PER_IP_DAY = 4;
+const WEB_PREVIEW_MS = 150_000;
+
+export function usesGeminiWebPoster(env = {}) {
+  const mode = String(env?.GIFT_POSTER_PROVIDER || env?.GIFT_IMAGE_PROVIDER || '').trim().toLowerCase();
+  if (mode && mode !== 'default' && mode !== 'api' && mode !== 'gemini_web') {
+    throw Error('GIFT_POSTER_PROVIDER_INVALID');
+  }
+  return mode === 'gemini_web';
+}
 
 const PIXAR_POSTER_STYLE_GUARD =
   'Full-bleed edge-to-edge vertical 3:4 cinematic still frame from a modern Pixar Turning Red / Luca 3D animated feature film, ' +
@@ -247,6 +256,7 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
 }
 
 export async function generatePosterImage(env, posterPrompt, referenceImages = [], { fetchImpl = fetch, styleAnchorB64 = null } = {}) {
+  if (usesGeminiWebPoster(env)) throw Error('GIFT_PREVIEW_WEB_REQUIRES_QUEUE');
   const apiKey = String(env?.GEMINI_API_KEY || '').trim();
   if (!apiKey) throw Error('GEMINI_API_KEY_MISSING');
 
@@ -359,7 +369,16 @@ async function enforcePreviewRateLimit(db, env, draft) {
     .gte('created_at', since)
     .limit(20);
   if (q.error) throw q.error;
-  const count = (q.data || []).filter((row) => row.id !== draft.id && row.fields?._preview?.posterPath).length;
+  const count = (q.data || []).filter((row) => {
+    const p = row.fields?._preview;
+    return (
+      row.id !== draft.id &&
+      (p?.posterPath ||
+        (p?.status === 'queued' &&
+          p.provider === 'gemini_web' &&
+          Date.now() - Date.parse(p.queuedAt || 0) < WEB_PREVIEW_MS))
+    );
+  }).length;
   if (count >= maxPerIp) {
     throw Error('GIFT_PREVIEW_LIMIT');
   }
@@ -392,9 +411,12 @@ export async function readDraftPreview(db, draft) {
   }
   if (p.status === 'queued') {
     const ageMs = Date.now() - Date.parse(p.queuedAt || 0);
-    if (Number.isFinite(ageMs) && ageMs < 120000) {
-      return { ready: false, pending: true };
+    const web = p.provider === 'gemini_web';
+    const maxAge = web ? WEB_PREVIEW_MS : 120000;
+    if (Number.isFinite(ageMs) && ageMs < maxAge) {
+      return { ready: false, pending: true, ...(web ? { timeoutMs: WEB_PREVIEW_MS } : {}) };
     }
+    if (web) return { ready: false, pending: false, error: 'GIFT_PREVIEW_TIMEOUT' };
   }
   if (p.status === 'failed') {
     return { ready: false, pending: false, error: p.error || 'GIFT_PREVIEW_FAILED' };
@@ -410,6 +432,85 @@ export async function generateOrGetDraftPreview(db, env, draft, { fetchImpl = fe
 
   const hasGemini = Boolean(String(env?.GEMINI_API_KEY || '').trim());
   const hasModal = String(env?.MODAL_ORCHESTRATOR_URL || '').trim().startsWith('https://');
+  const useWebPoster = usesGeminiWebPoster(env);
+
+  if (useWebPoster) {
+    if (!hasModal) throw Error('GIFT_PREVIEW_UNAVAILABLE');
+    let copy = buildFallbackPreviewCopy(draft.fields || {});
+    if (hasGemini) {
+      try {
+        copy = await generateStoryTeaser(env, draft.fields || {}, draft.photos || [], { fetchImpl });
+      } catch (err) {
+        console.warn('[gift-preview] teaser text fallback for web poster:', err?.message || err);
+      }
+    }
+    const queuedMeta = {
+      status: 'queued',
+      queuedAt: new Date().toISOString(),
+      provider: 'gemini_web',
+      attemptId: crypto.randomUUID(),
+      movieTitle: copy.movieTitle,
+      tagline: copy.tagline,
+      synopsis: copy.synopsis,
+      openingBeat: copy.openingBeat,
+    };
+    // Atomically claim this draft so two simultaneous tabs only queue one Chrome generation.
+    const prev = draft.fields?._preview?.attemptId;
+    const fields = { ...(draft.fields || {}), _preview: queuedMeta };
+    const claimBase = db
+      .from('gift_guest_drafts')
+      .update({ fields })
+      .eq('id', draft.id)
+      .is('fields->_preview->>posterPath', null);
+    const claim = await (prev
+      ? claimBase.eq('fields->_preview->>attemptId', prev)
+      : claimBase.is('fields->_preview->>attemptId', null)
+    )
+      .select('id')
+      .maybeSingle();
+    if (claim.error) throw claim.error;
+    if (!claim.data) {
+      return {
+        ready: false,
+        pending: true,
+        timeoutMs: WEB_PREVIEW_MS,
+        movieTitle: copy.movieTitle,
+        tagline: copy.tagline,
+        synopsis: copy.synopsis,
+        openingBeat: copy.openingBeat,
+      };
+    }
+    draft.fields = fields;
+
+    const dispatched = await dispatchGiftModalAction(
+      env,
+      'gift_draft_preview',
+      {
+        draftId: draft.id,
+        posterProvider: 'gemini_web',
+        attemptId: queuedMeta.attemptId,
+        posterPrompt: copy.posterPrompt || '',
+      },
+      { fetchImpl },
+    );
+    if (!dispatched.dispatched) {
+      await saveDraftPreviewMeta(db, draft, {
+        ...queuedMeta,
+        status: 'failed',
+        error: dispatched.reason || 'MODAL_OFFLINE',
+      });
+      throw Error('GIFT_PREVIEW_UNAVAILABLE');
+    }
+    return {
+      ready: false,
+      pending: true,
+      timeoutMs: WEB_PREVIEW_MS,
+      movieTitle: copy.movieTitle,
+      tagline: copy.tagline,
+      synopsis: copy.synopsis,
+      openingBeat: copy.openingBeat,
+    };
+  }
 
   if (hasGemini) {
     const [referenceImages, copy] = await Promise.all([

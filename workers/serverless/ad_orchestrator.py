@@ -66,7 +66,7 @@ class SupabaseAdmin:
         return {**base, **(extra or {})}
 
     def select(self, table: str, filters: dict[str, str], limit: int = 100) -> list[dict[str, Any]]:
-        q = "&".join(f"{k}=eq.{urllib.parse.quote(str(v))}" for k, v in filters.items())
+        q = "&".join(f"{urllib.parse.quote(str(k), safe='-_.')}=eq.{urllib.parse.quote(str(v))}" for k, v in filters.items())
         url = f"{self.url}/rest/v1/{table}?select=*" + (f"&{q}" if q else "") + f"&limit={int(limit)}"
         rows = _http_json(url, headers=self._headers())
         return rows if isinstance(rows, list) else []
@@ -76,7 +76,7 @@ class SupabaseAdmin:
         return rows[0] if rows else None
 
     def delete(self, table: str, filters: dict[str, str]) -> Any:
-        q = "&".join(f"{k}=eq.{urllib.parse.quote(str(v))}" for k, v in filters.items())
+        q = "&".join(f"{urllib.parse.quote(str(k), safe='-_.')}=eq.{urllib.parse.quote(str(v))}" for k, v in filters.items())
         return _http_json(
             f"{self.url}/rest/v1/{table}?{q}",
             method="DELETE",
@@ -84,7 +84,7 @@ class SupabaseAdmin:
         )
 
     def update(self, table: str, filters: dict[str, str], patch: dict[str, Any]) -> Any:
-        q = "&".join(f"{k}=eq.{urllib.parse.quote(str(v))}" for k, v in filters.items())
+        q = "&".join(f"{urllib.parse.quote(str(k), safe='-_.')}=eq.{urllib.parse.quote(str(v))}" for k, v in filters.items())
         return _http_json(
             f"{self.url}/rest/v1/{table}?{q}",
             method="PATCH",

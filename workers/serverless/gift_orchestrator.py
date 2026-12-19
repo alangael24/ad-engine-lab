@@ -1768,7 +1768,8 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
         os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""),
     )
     gemini_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("REFERENCE_FLASH_KEY") or "").strip()
-    if not gemini_key:
+    use_web = str((payload or {}).get("posterProvider") or "").strip().lower() == "gemini_web"
+    if not use_web and not gemini_key:
         raise RuntimeError("GEMINI_API_KEY_MISSING")
     style_anchor_b64 = load_pixar_style_anchor_b64()
 
@@ -1780,6 +1781,13 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
     existing = dict(fields.get("_preview") or {})
     if existing.get("posterPath"):
         return {"ok": True, "draftId": draft_id, "cached": True, "posterPath": existing["posterPath"]}
+
+    update_filters: dict[str, Any] = {"id": draft_id}
+    attempt_id = str((payload or {}).get("attemptId") or "").strip()
+    if use_web:
+        if not attempt_id or attempt_id != str(existing.get("attemptId") or "") or existing.get("status") != "queued":
+            return {"ok": False, "stale": True, "draftId": draft_id}
+        update_filters["fields->_preview->>attemptId"] = attempt_id
 
     try:
         photos_meta = list(draft.get("photos") or [])[:3]
@@ -1824,68 +1832,77 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
             + PIXAR_STILL_STYLE_GUARD
         )
 
-        # Refine title, synopsis, opening beat and visual poster prompt with Gemini Helium (fallback 2.5 Flash)
-        try:
-            primary_text_model = os.environ.get("GIFT_PREVIEW_TEXT_MODEL") or "gemini-helium"
-            text_models = [primary_text_model]
-            for fb in ("gemini-helium", "gemini-2.5-flash"):
-                if fb not in text_models:
-                    text_models.append(fb)
-            text_prompt = (
-                "Eres director creativo de películas animadas 3D tipo Pixar para regalos personales en español de México.\n"
-                'Responde SOLO JSON válido: {"movieTitle":"...","tagline":"...","synopsis":"...","openingBeat":"...","posterPrompt":"..."}\n'
-                "Reglas: NO inventes hechos, NO menciones Navidad salvo que el cliente lo escriba.\n"
-                "movieTitle (máx 42 chars, capitaliza nombres propios), tagline (máx 68 chars), synopsis (2 frases, máx 230 chars), "
-                "openingBeat (1-2 frases emotivas en primera persona, máx 170 chars), "
-                "posterPrompt (en INGLÉS, fotograma vertical 3:4 FULL-BLEED de borde a borde SIN marcos ni bordes blancos y SIN usar la palabra 'poster', estilo Pixar Turning Red/Luca, pose natural de película — NO copiar pose de selfie — fiel al rostro, lentes y cabello de las fotos, SIN NINGÚN TEXTO).\n"
-                f"Destinatario: {recipient}\nOtros: {additional}\nRelación: {relationship}\nOcasión: {occasion}\n"
-                f"Emoción: {emotion}\nRecuerdo 1: {memory1}\nRecuerdo 2: {memory2}\nRecuerdo 3: {memory3}\nDedicatoria: {message}\n"
-                f"Fotos: {'; '.join(ref_labels) or 'ninguna'}"
+        precomputed_prompt = _strip_emojis(str((payload or {}).get("posterPrompt") or ""))[:900]
+        if precomputed_prompt:
+            poster_prompt = (
+                precomputed_prompt
+                if "no text" in precomputed_prompt.lower()
+                else f"{precomputed_prompt} {PIXAR_STILL_STYLE_GUARD}"
             )
-            for text_model in text_models:
-                try:
-                    text_url = (
-                        f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(text_model)}:generateContent"
-                        f"?key={urllib.parse.quote(gemini_key)}"
-                    )
-                    gen_cfg: dict[str, Any] = {
-                        "temperature": 0.7,
-                        "maxOutputTokens": 1024,
-                        "responseMimeType": "application/json",
-                    }
-                    if "helium" in text_model:
-                        gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
-                    elif "2.5" in text_model:
-                        gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
-                    t_res = _http_json(
-                        text_url,
-                        method="POST",
-                        body={
-                            "contents": [{"role": "user", "parts": [{"text": text_prompt}]}],
-                            "generationConfig": gen_cfg,
-                        },
-                        timeout=20,
-                    )
-                    raw_txt = "".join(
-                        str(pt.get("text") or "")
-                        for pt in (((t_res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
-                        if not pt.get("thought")
-                    ).strip()
-                    if raw_txt.startswith("```"):
-                        raw_txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_txt, flags=re.I)
-                    parsed = json.loads(raw_txt)
-                    movie_title = _strip_emojis(str(parsed.get("movieTitle") or movie_title))[:48]
-                    tagline = _strip_emojis(str(parsed.get("tagline") or tagline))[:76]
-                    synopsis = _strip_emojis(str(parsed.get("synopsis") or synopsis))[:260]
-                    opening_beat = _strip_emojis(str(parsed.get("openingBeat") or opening_beat))[:195]
-                    cand_prompt = _strip_emojis(str(parsed.get("posterPrompt") or ""))[:900]
-                    if cand_prompt:
-                        poster_prompt = cand_prompt if "no text" in cand_prompt.lower() else f"{cand_prompt} {PIXAR_STILL_STYLE_GUARD}"
-                    break
-                except Exception as inner_err:
-                    print(f"[gift-draft-preview] text model {text_model} failed for {draft_id}: {inner_err}", flush=True)
-        except Exception as txt_err:
-            print(f"[gift-draft-preview] text fallback for {draft_id}: {txt_err}", flush=True)
+
+        # Refine title, synopsis, opening beat and visual poster prompt with Gemini Helium when needed
+        if gemini_key and not precomputed_prompt:
+            try:
+                primary_text_model = os.environ.get("GIFT_PREVIEW_TEXT_MODEL") or "gemini-helium"
+                text_models = [primary_text_model]
+                for fb in ("gemini-helium", "gemini-2.5-flash"):
+                    if fb not in text_models:
+                        text_models.append(fb)
+                text_prompt = (
+                    "Eres director creativo de películas animadas 3D tipo Pixar para regalos personales en español de México.\n"
+                    'Responde SOLO JSON válido: {"movieTitle":"...","tagline":"...","synopsis":"...","openingBeat":"...","posterPrompt":"..."}\n'
+                    "Reglas: NO inventes hechos, NO menciones Navidad salvo que el cliente lo escriba.\n"
+                    "movieTitle (máx 42 chars, capitaliza nombres propios), tagline (máx 68 chars), synopsis (2 frases, máx 230 chars), "
+                    "openingBeat (1-2 frases emotivas en primera persona, máx 170 chars), "
+                    "posterPrompt (en INGLÉS, fotograma vertical 3:4 FULL-BLEED de borde a borde SIN marcos ni bordes blancos y SIN usar la palabra 'poster', estilo Pixar Turning Red/Luca, pose natural de película — NO copiar pose de selfie — fiel al rostro, lentes y cabello de las fotos, SIN NINGÚN TEXTO).\n"
+                    f"Destinatario: {recipient}\nOtros: {additional}\nRelación: {relationship}\nOcasión: {occasion}\n"
+                    f"Emoción: {emotion}\nRecuerdo 1: {memory1}\nRecuerdo 2: {memory2}\nRecuerdo 3: {memory3}\nDedicatoria: {message}\n"
+                    f"Fotos: {'; '.join(ref_labels) or 'ninguna'}"
+                )
+                for text_model in text_models:
+                    try:
+                        text_url = (
+                            f"https://generativelanguage.googleapis.com/v1beta/models/{urllib.parse.quote(text_model)}:generateContent"
+                            f"?key={urllib.parse.quote(gemini_key)}"
+                        )
+                        gen_cfg: dict[str, Any] = {
+                            "temperature": 0.7,
+                            "maxOutputTokens": 1024,
+                            "responseMimeType": "application/json",
+                        }
+                        if "helium" in text_model:
+                            gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+                        elif "2.5" in text_model:
+                            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
+                        t_res = _http_json(
+                            text_url,
+                            method="POST",
+                            body={
+                                "contents": [{"role": "user", "parts": [{"text": text_prompt}]}],
+                                "generationConfig": gen_cfg,
+                            },
+                            timeout=20,
+                        )
+                        raw_txt = "".join(
+                            str(pt.get("text") or "")
+                            for pt in (((t_res.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+                            if not pt.get("thought")
+                        ).strip()
+                        if raw_txt.startswith("```"):
+                            raw_txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_txt, flags=re.I)
+                        parsed = json.loads(raw_txt)
+                        movie_title = _strip_emojis(str(parsed.get("movieTitle") or movie_title))[:48]
+                        tagline = _strip_emojis(str(parsed.get("tagline") or tagline))[:76]
+                        synopsis = _strip_emojis(str(parsed.get("synopsis") or synopsis))[:260]
+                        opening_beat = _strip_emojis(str(parsed.get("openingBeat") or opening_beat))[:195]
+                        cand_prompt = _strip_emojis(str(parsed.get("posterPrompt") or ""))[:900]
+                        if cand_prompt:
+                            poster_prompt = cand_prompt if "no text" in cand_prompt.lower() else f"{cand_prompt} {PIXAR_STILL_STYLE_GUARD}"
+                        break
+                    except Exception as inner_err:
+                        print(f"[gift-draft-preview] text model {text_model} failed for {draft_id}: {inner_err}", flush=True)
+            except Exception as txt_err:
+                print(f"[gift-draft-preview] text fallback for {draft_id}: {txt_err}", flush=True)
 
         identity_prefix = (
             f"Use the first {len(ref_b64)} attached reference photo(s) ({'; '.join(ref_labels)}) ONLY to faithfully preserve their faces, hairstyles, glasses, ages, and outfits as stylized Pixar Turning Red / Luca 3D characters — DO NOT copy the selfie pose or framing; instead place them in a fresh, natural, full-bleed cinematic movie scene filling 100% of the vertical 3:4 canvas with ZERO white margins or borders. "
@@ -1901,18 +1918,29 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
                 "matte clay-soft skin shading, rounded noses and sculpted hair style) of the final reference lineup image "
                 "(do NOT include extra people from the style lineup). "
             )
-        img_res = call_nano_banana(
-            f"{identity_prefix}{anchor_clause}{poster_prompt}",
-            gemini_api_key=gemini_key,
-            aspect_ratio="3:4",
-            resolution="1K",
-            models=["gemini-nano-banana-3", "gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"],
-            reference_images_b64=poster_refs,
-            timeout=60,
-        )
+        full_prompt = f"{identity_prefix}{anchor_clause}{poster_prompt}"
+        if use_web:
+            from gift_gemini_web import generate_image as generate_web_image
+
+            img_res = generate_web_image(
+                full_prompt,
+                aspect_ratio="3:4",
+                reference_images_b64=poster_refs,
+            )
+        else:
+            img_res = call_nano_banana(
+                full_prompt,
+                gemini_api_key=gemini_key,
+                aspect_ratio="3:4",
+                resolution="1K",
+                models=["gemini-nano-banana-3", "gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"],
+                reference_images_b64=poster_refs,
+                timeout=60,
+            )
         mime_type = str(img_res.get("mime_type") or "image/png")
         ext = "jpg" if mime_type == "image/jpeg" else ("webp" if mime_type == "image/webp" else "png")
-        poster_path = f"gift-guests/{draft_id}/preview-poster.{ext}"
+        suffix = f"-{attempt_id}" if (use_web and attempt_id) else ""
+        poster_path = f"gift-guests/{draft_id}/preview-poster{suffix}.{ext}"
         db.upload_storage("studio-media", poster_path, img_res["image_bytes"], mime_type)
 
         fields["_preview"] = {
@@ -1926,16 +1954,18 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
             "model": img_res.get("model"),
             "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
-        db.update("gift_guest_drafts", {"id": draft_id}, {"fields": fields})
+        db.update("gift_guest_drafts", update_filters, {"fields": fields})
         return {"ok": True, "draftId": draft_id, "posterPath": poster_path, "model": img_res.get("model")}
     except Exception as err:
+        err_msg = str(err)
+        clean_err = err_msg if (use_web and err_msg.startswith("GEMINI_WEB_")) else ("GIFT_PREVIEW_FAILED" if use_web else f"{type(err).__name__}: {err_msg}"[:180])
         fields["_preview"] = {
             **existing,
             "status": "failed",
-            "error": f"{type(err).__name__}: {err}"[:180],
+            "error": clean_err,
         }
         try:
-            db.update("gift_guest_drafts", {"id": draft_id}, {"fields": fields})
+            db.update("gift_guest_drafts", update_filters, {"fields": fields})
         except Exception:
             pass
         raise

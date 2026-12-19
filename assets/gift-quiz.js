@@ -288,7 +288,7 @@ async function pollPreviewUntilReady(draft, startedAt = Date.now()) {
     return;
   }
   if (res.error) throw Error('No pudimos terminar de ilustrar tu póster. Inténtalo de nuevo.');
-  if (Date.now() - startedAt > 95000) throw Error('La ilustración tardó más de lo normal. Inténtalo de nuevo.');
+  if (Date.now() - startedAt > (res.timeoutMs || 95000)) throw Error('La ilustración tardó más de lo normal. Inténtalo de nuevo.');
   setMilestones(Date.now() - startedAt > 12000 ? 3 : 2);
   pollTimer = setTimeout(() => {
     pollPreviewUntilReady(draft, startedAt).catch((err) => handleGenerateError(err));
