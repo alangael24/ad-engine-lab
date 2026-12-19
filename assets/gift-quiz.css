@@ -100,6 +100,14 @@
 .photo-rm-btn:hover{background:#f7dfdf;color:#9b2828}
 .photo-change-link{font-size:12px;font-weight:700;color:#78445f;text-decoration:underline;cursor:pointer;margin-top:6px;display:inline-block}
 
+.wa-gate-box{background:#fff;border:1.5px solid #d9c4d0;border-radius:16px;padding:15px 16px;margin-bottom:14px;box-shadow:0 4px 16px #4a30400a}
+.wa-gate-label{display:block;font-size:14.5px;font-weight:700;color:#2e242e;margin:0 0 10px;line-height:1.35}
+.wa-input-row{display:flex;align-items:stretch;border:1.5px solid #cbb4c1;border-radius:12px;background:#fff;overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.wa-input-row:focus-within{border-color:#78445f;box-shadow:0 0 0 3px #78445f1c}
+.wa-prefix{display:flex;align-items:center;padding:0 12px;background:#f8f2f5;border-right:1px solid #e3d3dc;font-size:15px;font-weight:700;color:#3d2b35;white-space:nowrap}
+.wa-input-row input{flex:1;min-width:0;border:0;padding:12px 13px;font-size:16px;font-weight:600;letter-spacing:.4px;color:#24191e;background:transparent;outline:0;margin:0}
+.wa-gate-note{margin:8px 0 0;font-size:12px;line-height:1.4;color:#73656e}
+
 .quiz-nav-actions{display:flex;gap:12px;margin-top:20px;align-items:stretch}
 .quiz-nav-actions .back{padding:14px 18px;font-weight:600;white-space:nowrap}
 .quiz-nav-actions .primary{font-size:16px;padding:15px 22px;border-radius:12px}

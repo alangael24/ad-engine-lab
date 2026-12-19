@@ -404,6 +404,17 @@ async function downloadDraftPhotos(db, draft) {
   return loaded.filter(Boolean);
 }
 
+export function normalizeGiftWhatsapp(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  let national = digits;
+  if (digits.length === 12 && digits.startsWith('52')) national = digits.slice(2);
+  else if (digits.length === 13 && digits.startsWith('521')) national = digits.slice(3);
+  if (national.length !== 10) return '';
+  if (/^(\d)\1{9}$/.test(national)) return '';
+  if (national === '1234567890' || national === '0123456789' || national === '9876543210') return '';
+  return `+52${national}`;
+}
+
 async function enforcePreviewRateLimit(db, env, draft) {
   const maxPerIp = Math.max(1, Number(env?.GIFT_PREVIEW_IP_DAILY_LIMIT || MAX_PREVIEWS_PER_IP_DAY));
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
@@ -414,7 +425,7 @@ async function enforcePreviewRateLimit(db, env, draft) {
     .gte('created_at', since)
     .limit(20);
   if (q.error) throw q.error;
-  const count = (q.data || []).filter((row) => {
+  const isUsedPreview = (row) => {
     const p = row.fields?._preview;
     return (
       row.id !== draft.id &&
@@ -423,9 +434,26 @@ async function enforcePreviewRateLimit(db, env, draft) {
           p.provider === 'gemini_web' &&
           Date.now() - Date.parse(p.queuedAt || 0) < WEB_PREVIEW_MS))
     );
-  }).length;
+  };
+  const count = (q.data || []).filter(isUsedPreview).length;
   if (count >= maxPerIp) {
     throw Error('GIFT_PREVIEW_LIMIT');
+  }
+
+  const normalizedWa = normalizeGiftWhatsapp(draft?.fields?.whatsapp);
+  if (env?.GIFT_PREVIEW_REQUIRE_WHATSAPP !== 'false' && !normalizedWa) {
+    throw Error('GIFT_WHATSAPP_INVALID');
+  }
+  if (normalizedWa) {
+    const qWa = await db
+      .from('gift_guest_drafts')
+      .select('id,fields')
+      .eq('fields->>whatsapp', normalizedWa)
+      .gte('created_at', since)
+      .limit(10);
+    if (!qWa.error && (qWa.data || []).some(isUsedPreview)) {
+      throw Error('GIFT_PREVIEW_LIMIT');
+    }
   }
 }
 

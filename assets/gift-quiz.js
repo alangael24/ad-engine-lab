@@ -96,6 +96,17 @@ function persistState() {
   }
 }
 
+function normalizeWhatsappInput(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  let national = digits;
+  if (digits.length === 12 && digits.startsWith('52')) national = digits.slice(2);
+  else if (digits.length === 13 && digits.startsWith('521')) national = digits.slice(3);
+  if (national.length !== 10) return '';
+  if (/^(\d)\1{9}$/.test(national)) return '';
+  if (national === '1234567890' || national === '0123456789' || national === '9876543210') return '';
+  return `+52${national}`;
+}
+
 function collectFields() {
   const data = {};
   for (const el of form.elements) {
@@ -704,7 +715,19 @@ async function runPreviewGeneration({ skipPhotos = false } = {}) {
     fields.message = 'Gracias por hacer cada día mi película favorita.';
   }
 
-  const draftFields = { ...fields, package: String(fields.memory2 || '').trim() ? 'gift_120' : 'gift_60' };
+  const normalizedWa = normalizeWhatsappInput(fields.whatsapp);
+  if (!normalizedWa) {
+    goStep(6);
+    showError('#step6-error', 'Escribe tu WhatsApp de 10 dígitos (ej. 55 1234 5678) para ver tu póster gratis.');
+    $('#quiz-whatsapp-input')?.focus();
+    return;
+  }
+
+  const draftFields = {
+    ...fields,
+    whatsapp: normalizedWa,
+    package: String(fields.memory2 || '').trim() ? 'gift_120' : 'gift_60',
+  };
 
   busy = true;
   goStep(7);

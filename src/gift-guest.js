@@ -35,7 +35,7 @@ async function draftContext(context){
 }
 function guestError(e){
  if(e.message==='GIFT_NOT_FOUND')return json({error:'Este enlace privado no está disponible. Abre el enlace original de tu pedido.',code:e.message},404);
- if(e.message==='GIFT_WHATSAPP_INVALID')return json({error:'Revisa tu número de WhatsApp e incluye el código de país (México: +52 y 10 dígitos).',code:e.message},400);
+ if(e.message==='GIFT_WHATSAPP_INVALID')return json({error:'Escribe tu WhatsApp de 10 dígitos (México: +52) para ver tu póster gratis.',code:e.message},400);
  if(e.message==='GIFT_INVALID')return json({error:'Revisa tu historia y las fotos antes de continuar.',code:e.message},400);
  if(e.message==='GIFT_PREVIEW_LIMIT')return json({error:'Alcanzaste el límite diario de vistas previas gratuitas. Puedes continuar con tu póster guardado o intentarlo mañana.',code:e.message},429);
  if(e.message==='GIFT_PREVIEW_UNAVAILABLE'||String(e.message||'').startsWith('GIFT_PREVIEW_IMAGE_FAILED'))return json({error:'No pudimos ilustrar tu póster en este momento. Inténtalo de nuevo en unos segundos.',code:'GIFT_PREVIEW_UNAVAILABLE'},503);
