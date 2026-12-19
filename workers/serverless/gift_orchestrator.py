@@ -354,6 +354,7 @@ REGLAS ESTRICTAS (OBLIGATORIAS):
 6. Cada una de las {scene_count} escenas debe tener su propia acción, encuadre y momento distinto (PROHIBIDO repetir escenas o acciones de relleno).
 7. Describe el `castPrompt` en inglés detallado para generar una hoja de personajes 3D estilo Pixar (cast-reference) basada en los rasgos REALES visibles en las fotos (edad aproximada, peinado, tono de piel, lentes, barba, expresión y vestuario coherente).
 8. Todos los `imagePrompt` y `motionPrompt` deben escribirse en INGLÉS cinematográfico de alta precisión (Pixar 3D). En `motionPrompt`, describe una acción física clara + movimiento suave de cámara, SIN diálogo ni movimiento de labios (silencio, narración en off).
+9. Si el cliente adjuntó fotos etiquetadas como "Recuerdo real", úsalas para recrear fielmente ese lugar, ambiente, ropa y momento real en 2 o 3 escenas clave de la película (incluyendo su índice en `photoRefIndices` junto a la foto principal de rostros).
 
 Devuelve SOLO JSON válido con esta estructura exacta:
 {{
@@ -1904,11 +1905,19 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
             except Exception as txt_err:
                 print(f"[gift-draft-preview] text fallback for {draft_id}: {txt_err}", flush=True)
 
-        identity_prefix = (
-            f"Use the first {len(ref_b64)} attached reference photo(s) ({'; '.join(ref_labels)}) ONLY to faithfully preserve their faces, hairstyles, glasses, ages, and outfits as stylized Pixar Turning Red / Luca 3D characters — DO NOT copy the selfie pose or framing; instead place them in a fresh, natural, full-bleed cinematic movie scene filling 100% of the vertical 3:4 canvas with ZERO white margins or borders. "
-            if ref_b64
-            else ""
-        )
+        has_memory_photos = any("recuerdo real" in lbl.lower() for lbl in ref_labels)
+        if ref_b64 and has_memory_photos:
+            identity_prefix = (
+                f"Use the attached reference photos ({'; '.join(ref_labels)}) so that the protagonists' faces, hairstyles, glasses, and ages come faithfully from the face photo, "
+                "while drawing the cinematic Pixar Turning Red / Luca 3D scene setting, outfits, and heartwarming moment from the attached 'Recuerdo real' memory photo(s) — "
+                "reimagine them in a natural, full-bleed 3:4 movie frame filling 100% of the vertical canvas with ZERO white margins or borders. "
+            )
+        elif ref_b64:
+            identity_prefix = (
+                f"Use the first {len(ref_b64)} attached reference photo(s) ({'; '.join(ref_labels)}) ONLY to faithfully preserve their faces, hairstyles, glasses, ages, and outfits as stylized Pixar Turning Red / Luca 3D characters — DO NOT copy the selfie pose or framing; instead place them in a fresh, natural, full-bleed cinematic movie scene filling 100% of the vertical 3:4 canvas with ZERO white margins or borders. "
+            )
+        else:
+            identity_prefix = ""
         anchor_clause = ""
         poster_refs = list(ref_b64)
         if style_anchor_b64:

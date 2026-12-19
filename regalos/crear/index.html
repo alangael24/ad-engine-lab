@@ -2,13 +2,13 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Crea tu póster gratis — CreativeRush Regalos</title>
-  <meta name="description" content="Responde unas preguntas rápidas, sube tus fotos y mira gratis el póster 3D personalizado de tu película antes de pagar.">
-  <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex">
-  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://www.mercadopago.com.mx">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Crea tu póster 3D gratis — CreativeRush Regalos</title>
+  <meta name="description" content="Responde en menos de 1 minuto, sube 1 foto y mira gratis el póster 3D estilo Pixar de tu película personalizada antes de pagar.">
+  <meta name="theme-color" content="#78445f">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Libre+Caslon+Display&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/gifts.css">
   <link rel="stylesheet" href="/assets/gift-quiz.css">
   <script defer src="/assets/meta-pixel.js"></script>
@@ -21,7 +21,7 @@
       <a class="quiz-orders-link" href="/regalos/pedido/">Mis películas</a>
     </div>
     <div class="quiz-progress-track" aria-hidden="true">
-      <div class="quiz-progress-bar" id="quiz-progress-bar" style="width:20%"></div>
+      <div class="quiz-progress-bar" id="quiz-progress-bar" style="width:14%"></div>
     </div>
   </header>
 
@@ -29,9 +29,9 @@
     <form id="quiz-form" novalidate>
       <!-- STEP 0: RECIPIENT -->
       <section class="quiz-step" data-quiz-panel="0" aria-labelledby="step0-title">
-        <p class="eyebrow">PASO 1 DE 4 · VISTA PREVIA GRATUITA</p>
+        <p class="eyebrow">PASO 1 DE 7 · VISTA PREVIA GRATUITA</p>
         <h1 id="step0-title">¿Para quién quieres crear esta película?</h1>
-        <p class="quiz-lead">Elige una opción para adaptar las preguntas. Al final verás gratis el póster 3D de su historia.</p>
+        <p class="quiz-lead">Toca una opción. Al final verás gratis el póster 3D de su historia sin escribir textos largos.</p>
 
         <div class="quiz-card-grid" role="radiogroup" aria-labelledby="step0-title">
           <button type="button" class="quiz-choice-card" data-field="relationship" data-value="partner">
@@ -68,14 +68,14 @@
 
         <ul class="quiz-trust-strip">
           <li>✓ Póster 3D gratis sin tarjeta</li>
-          <li>✓ Listo en 2 minutos</li>
+          <li>✓ Listo en 1 minuto</li>
           <li>✓ Pago único, sin suscripción</li>
         </ul>
       </section>
 
       <!-- STEP 1: OCCASION -->
       <section class="quiz-step" data-quiz-panel="1" aria-labelledby="step1-title" hidden>
-        <p class="eyebrow">PASO 2 DE 4</p>
+        <p class="eyebrow">PASO 2 DE 7</p>
         <h1 id="step1-title">¿Qué ocasión quieres celebrar?</h1>
         <p class="quiz-lead">Esto define el tono del guion y la atmósfera de su póster.</p>
 
@@ -114,92 +114,107 @@
           </button>
         </div>
 
-        <div class="quiz-nav-actions">
-          <button type="button" class="back" data-quiz-back>← Cambiar persona</button>
+        <div class="quiz-back-bar">
+          <button type="button" class="quiz-back-link" data-quiz-back>← Cambiar persona</button>
         </div>
       </section>
 
-      <!-- STEP 2: STORY DETAILS -->
-      <section class="quiz-step quiz-step--card" data-quiz-panel="2" aria-labelledby="step2-title" hidden>
-        <p class="eyebrow">PASO 3 DE 4 · 1 MINUTO</p>
-        <h1 id="step2-title">Cuéntanos su historia</h1>
-        <p class="quiz-lead">Con 1 o 2 frases basta para crear su título y tu póster 3D gratis.</p>
+      <!-- STEP 2: MOMENT 1 (1-TAP + OPTIONAL CUSTOM) -->
+      <section class="quiz-step" data-quiz-panel="2" aria-labelledby="step2-title" hidden>
+        <p class="eyebrow">PASO 3 DE 7 · EL COMIENZO</p>
+        <h1 id="step2-title">¿Dónde o cómo empezó su historia?</h1>
+        <p class="quiz-lead" id="step2-lead">Toca la opción que más se parezca a ustedes (o escribe la tuya en 1 frase).</p>
 
-        <div class="quiz-field-pair">
+        <div class="quiz-tap-list" id="moment1-options" role="radiogroup" aria-labelledby="step2-title"></div>
+
+        <div class="quiz-custom-box" id="moment1-custom-box" hidden>
           <label>
-            ¿Cómo se llama?
-            <input name="recipient" maxlength="80" required placeholder="Ej. Ana" autocomplete="off">
+            <span id="moment1-custom-label">Cuéntalo en 1 o 2 frases cortas</span>
+            <textarea id="moment1-custom-input" maxlength="300" rows="3" placeholder="Ej. Nos conocimos en un café bajo la lluvia y no dejamos de reír…"></textarea>
           </label>
-          <label>
-            ¿Quién más aparece? <span class="optional">opcional</span>
-            <input name="additionalNames" maxlength="120" placeholder="Ej. Luis, o su hija Sofía" autocomplete="off">
-          </label>
+          <p class="quiz-error" id="step2-error" role="alert" hidden></p>
+          <button type="button" class="primary quiz-full-btn" id="moment1-custom-continue">Continuar →</button>
         </div>
 
-        <div class="quiz-chapter">
-          <div class="quiz-chapter-head">
-            <span class="quiz-chapter-badge">MOMENTO 1 · EL COMIENZO</span>
-            <span class="quiz-chapter-req">Obligatorio</span>
-          </div>
+        <button type="button" class="quiz-text-toggle" id="moment1-custom-toggle">✎ Escribir mi propio recuerdo</button>
+
+        <div class="quiz-back-bar">
+          <button type="button" class="quiz-back-link" data-quiz-back>← Atrás</button>
+        </div>
+      </section>
+
+      <!-- STEP 3: MOMENT 2 (1-TAP + OPTIONAL CUSTOM / SKIP) -->
+      <section class="quiz-step" data-quiz-panel="3" aria-labelledby="step3-title" hidden>
+        <p class="eyebrow">PASO 4 DE 7 · OTRO RECUERDO SUYO</p>
+        <h1 id="step3-title">¿Qué momento los hace sonreír hoy?</h1>
+        <p class="quiz-lead" id="step3-lead">Esto conecta una segunda escena para que la película de 2 minutos fluya como cine.</p>
+
+        <div class="quiz-tap-list" id="moment2-options" role="radiogroup" aria-labelledby="step3-title"></div>
+
+        <div class="quiz-custom-box" id="moment2-custom-box" hidden>
           <label>
-            <span id="quiz-memory1-question">¿Qué recuerdo juntos convertirías en la primera escena?</span>
-            <div id="quiz-memory1-guide" class="memory-guide"></div>
-            <textarea name="memory1" maxlength="300" required rows="3" placeholder="Ej. Aquel domingo en el café donde empezó todo…"></textarea>
+            <span>Escribe otro recuerdo o costumbre muy suya</span>
+            <textarea id="moment2-custom-input" maxlength="300" rows="3" placeholder="Ej. Nuestras tardes de café y pelis cuando llueve…"></textarea>
           </label>
-          <p id="quiz-memory1-hint" class="helper">Un lugar, una frase o un pequeño detalle bastan.</p>
+          <p class="quiz-error" id="step3-error" role="alert" hidden></p>
+          <button type="button" class="primary quiz-full-btn" id="moment2-custom-continue">Continuar →</button>
         </div>
 
-        <button type="button" class="quiz-add-memory-btn" id="quiz-add-memory2">+ Agregar un 2do recuerdo (ideal para película de 2 min)</button>
+        <button type="button" class="quiz-text-toggle" id="moment2-custom-toggle">✎ Escribir mi propio recuerdo</button>
 
-        <div class="quiz-chapter" id="quiz-memory2-chapter" hidden>
-          <div class="quiz-chapter-head">
-            <span class="quiz-chapter-badge">MOMENTO 2 · OTRO RECUERDO</span>
-            <button type="button" class="quiz-remove-chapter" id="quiz-remove-memory2">Quitar</button>
-          </div>
+        <div class="quiz-back-bar">
+          <button type="button" class="quiz-back-link" data-quiz-back>← Atrás</button>
+          <button type="button" class="quiz-skip-inline" id="moment2-skip">Saltar este paso →</button>
+        </div>
+      </section>
+
+      <!-- STEP 4: FEELING & DEDICATION (1-TAP + OPTIONAL CUSTOM) -->
+      <section class="quiz-step" data-quiz-panel="4" aria-labelledby="step4-title" hidden>
+        <p class="eyebrow">PASO 5 DE 7 · EL CIERRE</p>
+        <h1 id="step4-title">¿Qué quieres que sienta al terminar la película?</h1>
+        <p class="quiz-lead">Elige el mensaje final de su historia (o escribe tus propias palabras).</p>
+
+        <div class="quiz-tap-list" id="feeling-options" role="radiogroup" aria-labelledby="step4-title"></div>
+
+        <div class="quiz-custom-box" id="dedication-custom-box" hidden>
           <label>
-            <span id="quiz-memory2-question">¿Qué otro momento, viaje o costumbre solo ustedes entienden?</span>
-            <div id="quiz-memory2-guide" class="memory-guide"></div>
-            <textarea name="memory2" maxlength="300" rows="3" placeholder="Ej. Cada viernes cocinamos pizza y siempre peleamos en broma por el último pedazo…"></textarea>
+            <span>Tu dedicatoria final</span>
+            <textarea id="dedication-custom-input" maxlength="300" rows="3" placeholder="Ej. Gracias por hacer cada día mi película favorita."></textarea>
           </label>
-          <p id="quiz-memory2-hint" class="helper">Ideal para conectar dos momentos en la película de 2 minutos ($300).</p>
+          <p class="quiz-error" id="step4-error" role="alert" hidden></p>
+          <button type="button" class="primary quiz-full-btn" id="dedication-custom-continue">Continuar →</button>
         </div>
 
-        <div class="quiz-chapter" id="quiz-memory3-chapter" hidden>
-          <div class="quiz-chapter-head">
-            <span class="quiz-chapter-badge">MOMENTO 3 · EXTRA</span>
-            <button type="button" class="quiz-remove-chapter" id="quiz-remove-memory3">Quitar</button>
-          </div>
-          <label>
-            <span>¿Qué tercer recuerdo quieres sumar antes del final?</span>
-            <textarea name="memory3" maxlength="300" rows="2" placeholder="Ej. El día que nos perdimos camino a la playa y terminamos riendo en el atardecer…"></textarea>
-          </label>
+        <button type="button" class="quiz-text-toggle" id="dedication-custom-toggle">✎ Escribir mi propia dedicatoria</button>
+
+        <div class="quiz-back-bar">
+          <button type="button" class="quiz-back-link" data-quiz-back>← Atrás</button>
         </div>
+      </section>
 
-        <button type="button" class="quiz-add-memory-btn" id="quiz-add-memory3" hidden>+ Agregar un 3er recuerdo (opcional)</button>
+      <!-- STEP 5: NAMES & OPTIONAL DETAIL -->
+      <section class="quiz-step quiz-step--card" data-quiz-panel="5" aria-labelledby="step5-title" hidden>
+        <p class="eyebrow">PASO 6 DE 7 · PROTAGONISTAS</p>
+        <h1 id="step5-title">¿Cómo se llaman?</h1>
+        <p class="quiz-lead">Es lo único que necesitas escribir para personalizar su título y póster.</p>
 
-        <div class="quiz-chapter quiz-chapter--closing">
-          <div class="quiz-chapter-head">
-            <span class="quiz-chapter-badge">EL CIERRE · TU DEDICATORIA</span>
-            <span class="quiz-chapter-req">Obligatorio</span>
-          </div>
+        <div class="quiz-names-box">
           <label>
-            <span id="quiz-message-question">¿Qué te gustaría decirle al terminar la película?</span>
-            <textarea name="message" maxlength="300" required rows="2" placeholder="Gracias por hacer que cualquier lugar se sienta como casa."></textarea>
+            ¿Para quién es la película?
+            <input name="recipient" maxlength="80" required placeholder="Ej. Gaby" autocomplete="off">
           </label>
-
-          <fieldset class="emotion-options">
-            <legend>¿Qué emoción quieres que sienta?</legend>
-            <div class="choice-chips">
-              <label><input type="radio" name="emotion" value="love" checked><span>Amor</span></label>
-              <label><input type="radio" name="emotion" value="gratitude"><span>Gratitud</span></label>
-              <label><input type="radio" name="emotion" value="nostalgia"><span>Nostalgia</span></label>
-              <label><input type="radio" name="emotion" value="joy"><span>Alegría</span></label>
-            </div>
-          </fieldset>
+          <label>
+            Tu nombre o quién más aparece <span class="optional">opcional</span>
+            <input name="additionalNames" maxlength="120" placeholder="Ej. Alan" autocomplete="off">
+          </label>
+          <label>
+            ¿Algún detalle especial que no puede faltar? <span class="optional">opcional</span>
+            <input name="memory3" maxlength="240" placeholder="Ej. Nuestros lentes, nuestro perrito, café caliente…" autocomplete="off">
+          </label>
         </div>
 
         <details class="gift-extra-details">
-          <summary>Ajustes opcionales (tono, formato o qué evitar) <span class="optional">opcional</span></summary>
+          <summary>Ajustes opcionales (tono, formato o qué evitar)</summary>
           <div class="pair">
             <label>Tono de la narración
               <select name="tone">
@@ -220,49 +235,77 @@
           </label>
         </details>
 
-        <p class="quiz-error" id="step2-error" role="alert" hidden></p>
+        <p class="quiz-error" id="step5-error" role="alert" hidden></p>
 
         <div class="quiz-nav-actions">
           <button type="button" class="back" data-quiz-back>← Atrás</button>
-          <button type="button" class="primary" id="step2-next">Subir fotos y ver mi póster →</button>
+          <button type="button" class="primary" id="step5-next">Subir fotos y ver mi póster →</button>
         </div>
       </section>
 
-      <!-- STEP 3: PHOTOS -->
-      <section class="quiz-step quiz-step--card" data-quiz-panel="3" aria-labelledby="step3-title" hidden>
-        <p class="eyebrow">PASO 4 DE 4 · CASI LISTO</p>
-        <h1 id="step3-title">De sus fotos nacen sus personajes 3D</h1>
-        <p class="quiz-lead">Sube de 1 a 3 fotos donde sus caras se vean claras para ilustrar su póster personalizado gratis.</p>
+      <!-- STEP 6: PHOTOS (FACE PHOTO + REAL MEMORY PHOTOS + AUTO-COMPRESSION) -->
+      <section class="quiz-step quiz-step--card" data-quiz-panel="6" aria-labelledby="step6-title" hidden>
+        <p class="eyebrow">PASO 7 DE 7 · ÚLTIMO PASO</p>
+        <h1 id="step6-title">De sus fotos nacen sus personajes y escenas 3D</h1>
+        <p class="quiz-lead">Sube 1 foto donde se vean claros sus rostros. Si tienes fotos de recuerdos juntos, súbelas para recrearlas en la película.</p>
 
-        <div class="quiz-upload-zone" id="quiz-upload-zone">
-          <label class="quiz-upload-trigger" for="quiz-photos">
-            <span class="quiz-upload-icon" aria-hidden="true">📷</span>
-            <strong>Toca para elegir sus fotos</strong>
-            <small>JPG, PNG o WebP · Hasta 3 fotos (máx. 6 MB cada una)</small>
-          </label>
-          <input id="quiz-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
-          <div id="quiz-photo-list"></div>
+        <!-- SLOT 1: PRIMARY FACE PHOTO -->
+        <div class="photo-section">
+          <div class="photo-section-head">
+            <span class="quiz-chapter-badge">1 · FOTO PRINCIPAL DE SUS CARAS</span>
+            <span class="quiz-chapter-req">Recomendada</span>
+          </div>
+          <div id="face-photo-slot"></div>
+          <div class="quiz-upload-zone" id="face-upload-zone">
+            <label class="quiz-upload-trigger" for="quiz-face-input">
+              <span class="quiz-upload-icon" aria-hidden="true">📷</span>
+              <strong>Toca para elegir foto de sus rostros</strong>
+              <small>Acepta cualquier foto de celular · se optimiza sola</small>
+            </label>
+            <input id="quiz-face-input" type="file" accept="image/*">
+          </div>
         </div>
 
-        <p class="helper quiz-privacy-note">🔒 Tus fotos son privadas y se usan únicamente para ilustrar a los protagonistas de tu póster y tu película.</p>
-        <p class="quiz-error" id="step3-error" role="alert" hidden></p>
+        <!-- SLOT 2: REAL MEMORY PHOTOS (OPTIONAL, UP TO 2) -->
+        <div class="photo-section photo-section--memories">
+          <div class="photo-section-head">
+            <span class="quiz-chapter-badge">2 · FOTOS DE RECUERDOS REALES</span>
+            <span class="quiz-chapter-rec">Opcional · hasta 2</span>
+          </div>
+          <p class="photo-section-sub">¿Tienes fotos de un viaje, café o momento especial? Las recreamos como escenas 3D en tu película.</p>
+          <div id="memory-photos-list"></div>
+          <div id="memory-upload-wrap">
+            <label class="quiz-add-memory-photo" for="quiz-memory-input">
+              <span aria-hidden="true">✨</span>
+              <strong id="memory-upload-btn-text">+ Agregar foto de un recuerdo real</strong>
+            </label>
+            <input id="quiz-memory-input" type="file" accept="image/*" multiple>
+          </div>
+        </div>
+
+        <p class="helper quiz-privacy-note">🔒 Tus fotos son 100% privadas y se usan únicamente para ilustrar su póster y película.</p>
+        <p class="quiz-error" id="step6-error" role="alert" hidden></p>
 
         <div class="quiz-nav-actions">
           <button type="button" class="back" data-quiz-back>← Atrás</button>
-          <button type="submit" class="primary" id="quiz-generate-btn">Crear mi póster gratis →</button>
+          <button type="submit" class="primary" id="quiz-generate-btn">✨ Crear mi póster 3D gratis →</button>
         </div>
         <button type="button" class="quiz-skip-photos" id="quiz-skip-photos">No tengo fotos ahora · generar póster ilustrado sin fotos →</button>
       </section>
 
       <input type="hidden" name="relationship" value="">
       <input type="hidden" name="occasion" value="">
+      <input type="hidden" name="memory1" value="">
+      <input type="hidden" name="memory2" value="">
+      <input type="hidden" name="message" value="">
+      <input type="hidden" name="emotion" value="love">
       <input type="hidden" name="look" value="3d">
       <input type="hidden" name="briefVersion" value="1">
       <input type="hidden" name="package" value="gift_120">
     </form>
 
-    <!-- STEP 4: GENERATING PREVIEW -->
-    <section class="quiz-step quiz-generating" data-quiz-panel="4" aria-live="polite" hidden>
+    <!-- STEP 7: GENERATING PREVIEW -->
+    <section class="quiz-step quiz-generating" data-quiz-panel="7" aria-live="polite" hidden>
       <div class="poster-skeleton" aria-hidden="true">
         <div class="poster-skeleton-shimmer"></div>
         <span class="poster-skeleton-spark">✦</span>
@@ -283,8 +326,8 @@
       </div>
     </section>
 
-    <!-- STEP 5: POSTER REVEAL + INTEGRATED CHECKOUT -->
-    <section class="quiz-reveal" data-quiz-panel="5" aria-labelledby="reveal-heading" hidden>
+    <!-- STEP 8: POSTER REVEAL + INTEGRATED CHECKOUT -->
+    <section class="quiz-reveal" data-quiz-panel="8" aria-labelledby="reveal-heading" hidden>
       <header class="reveal-header">
         <p class="eyebrow">TU VISTA PREVIA PERSONALIZADA ESTÁ LISTA</p>
         <h1 id="reveal-heading">Así se verá su propia película.</h1>
@@ -315,21 +358,21 @@
 
           <div class="reveal-teaser-box">
             <span class="note-label">ASÍ PODRÍA EMPEZAR SU PELÍCULA</span>
-            <blockquote id="reveal-opening">«Hay recuerdos que merecen quedarse para siempre.»</blockquote>
-            <p id="reveal-synopsis"></p>
-            <button type="button" class="reveal-edit-btn" id="reveal-edit-btn">✎ Cambiar historia o fotos</button>
+            <blockquote id="reveal-opening-beat">«Hay recuerdos que merecen su propia película.»</blockquote>
+            <p id="reveal-synopsis">Un cortometraje animado 3D inspirado en sus recuerdos reales, con narración emotiva y música original.</p>
+            <button type="button" class="reveal-edit-btn" id="reveal-edit-story">✎ Cambiar historia o fotos</button>
           </div>
         </div>
 
-        <!-- RIGHT: CHECKOUT CARD -->
+        <!-- RIGHT: INTEGRATED CHECKOUT CARD -->
         <aside class="reveal-checkout-col">
           <div class="reveal-checkout-card">
             <div class="reveal-mini-summary">
-              <img id="mini-poster-thumb" alt="" hidden>
+              <img id="reveal-mini-thumb" alt="" hidden>
               <div>
                 <p class="mini-kicker">HISTORIA Y FOTOS GUARDADAS</p>
-                <strong id="mini-movie-title">Tu película personalizada</strong>
-                <span id="mini-recipient-line">Producción automática en minutos tras confirmar tu pago</span>
+                <strong id="reveal-mini-title">Tu película personalizada</strong>
+                <span id="reveal-mini-sub">Entrega automática en minutos</span>
               </div>
             </div>
 
@@ -337,23 +380,29 @@
               <fieldset class="reveal-plan-options" id="reveal-plan-options">
                 <legend>Elige la duración de tu película</legend>
 
-                <label class="reveal-plan-card">
-                  <input type="radio" name="reveal-plan" value="gift_120" checked>
+                <label class="reveal-plan-card" data-plan-card="gift_120">
+                  <input type="radio" name="revealPlan" value="gift_120" checked>
                   <span class="reveal-plan-info">
                     <em class="reveal-popular-tag">Más elegido</em>
                     <strong>Nuestra historia · 2 minutos</strong>
                     <small>Varios recuerdos conectados · Lista en minutos*</small>
                   </span>
-                  <span class="reveal-plan-price"><b>$300</b><small>MXN</small></span>
+                  <span class="reveal-plan-price">
+                    <b>$300</b>
+                    <small>MXN</small>
+                  </span>
                 </label>
 
-                <label class="reveal-plan-card">
-                  <input type="radio" name="reveal-plan" value="gift_60">
+                <label class="reveal-plan-card" data-plan-card="gift_60">
+                  <input type="radio" name="revealPlan" value="gift_60">
                   <span class="reveal-plan-info">
                     <strong>Un recuerdo especial · 1 minuto</strong>
                     <small>Tu recuerdo central y dedicatoria · Lista en minutos*</small>
                   </span>
-                  <span class="reveal-plan-price"><b>$200</b><small>MXN</small></span>
+                  <span class="reveal-plan-price">
+                    <b>$200</b>
+                    <small>MXN</small>
+                  </span>
                 </label>
               </fieldset>
 
@@ -371,7 +420,7 @@
               </label>
 
               <ul class="reveal-includes">
-                <li>Animación 3D estilo Pixar con tus personajes</li>
+                <li>Animación 3D estilo Pixar con tus personajes y recuerdos</li>
                 <li>Narración emotiva, música original y subtítulos</li>
                 <li><strong>Producción 100% automática en minutos</strong></li>
                 <li>Video en alta calidad para celular y TV</li>
