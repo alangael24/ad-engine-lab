@@ -4,7 +4,7 @@ import { signed } from './studio.js';
 
 const DEFAULT_TEXT_MODELS = ['gemini-helium', 'gemini-2.5-flash', 'gemini-2.0-flash'];
 const DEFAULT_POSTER_MODELS = ['gemini-nano-banana-3', 'gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'];
-const MAX_PREVIEWS_PER_IP_DAY = 4;
+const MAX_PREVIEWS_PER_IP_DAY = 1;
 const WEB_PREVIEW_MS = 150_000;
 
 export function usesGeminiWebPoster(env = {}) {

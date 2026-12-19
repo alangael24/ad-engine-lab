@@ -7,6 +7,8 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
 const DRAFT_KEY = 'creativerush-gift-quiz-v2';
+const POSTER_QUOTA_KEY = 'creativerush-gift-posters-24h-v1';
+const MAX_FREE_POSTERS_24H = 1; // 1 solo póster gratis por persona cada 24 h (sin reintentos)
 const PHOTO_SCOPE = 'quiz';
 const ALLOWED_HOSTS = new Set([
   'checkout.stripe.com',
@@ -34,9 +36,38 @@ let facePhoto = null;      // { file, url, info }
 let memoryPhotos = [];     // [{ file, url, info, tag, note }] (max 2)
 let activeGuestDraft = null;
 let previewData = null;
+let lastReadyReveal = null;
 let selectedPlan = params.get('plan') === 'gift_60' ? 'gift_60' : 'gift_120';
 let busy = false;
 let pollTimer = null;
+
+function readPosterHistory24h() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(POSTER_QUOTA_KEY) || '[]');
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    return Array.isArray(raw) ? raw.filter((item) => item && typeof item.id === 'string' && Number(item.ts) > cutoff) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordPosterGenerated(draftId) {
+  if (!draftId) return readPosterHistory24h().length;
+  const list = readPosterHistory24h();
+  if (!list.some((item) => item.id === draftId)) {
+    list.push({ id: draftId, ts: Date.now() });
+    try {
+      localStorage.setItem(POSTER_QUOTA_KEY, JSON.stringify(list));
+    } catch {
+      /* Storage full or private mode. */
+    }
+  }
+  return list.length;
+}
+
+function remainingFreeRetries() {
+  return Math.max(0, MAX_FREE_POSTERS_24H - readPosterHistory24h().length);
+}
 
 function trackCustom(name, payload = {}) {
   try {
@@ -563,6 +594,10 @@ function paintRevealCheckout() {
 
 function showReveal(preview, fields) {
   previewData = preview;
+  if (preview?.posterUrl && activeGuestDraft?.id) {
+    recordPosterGenerated(activeGuestDraft.id);
+    lastReadyReveal = { preview, draft: activeGuestDraft };
+  }
   const recipient = (fields?.recipient || form.elements.recipient.value || '').trim();
   const title = preview.movieTitle || `La película de ${recipient || 'su historia'}`;
   const tagline = preview.tagline || `Una película animada dedicada a ${recipient || 'alguien especial'}`;
@@ -574,6 +609,10 @@ function showReveal(preview, fields) {
   $('#reveal-opening-beat').textContent = opening;
   $('#reveal-synopsis').textContent = synopsis;
   $('#reveal-mini-title').textContent = title;
+  const editBtn = $('#reveal-edit-story');
+  if (editBtn) {
+    editBtn.hidden = remainingFreeRetries() <= 0;
+  }
   const memCount = countFilledMemories(fields || collectFields());
   const memSummary = memCount >= 2 ? `${memCount} recuerdos guardados` : '1 recuerdo guardado';
   $('#reveal-mini-sub').textContent = recipient
@@ -628,7 +667,17 @@ async function pollPreviewUntilReady(draft, startedAt = Date.now()) {
 }
 
 function handleGenerateError(err) {
+  const isLimit = err?.code === 'GIFT_PREVIEW_LIMIT' || /límite diario/i.test(String(err?.message || ''));
+  if (isLimit && lastReadyReveal?.preview) {
+    activeGuestDraft = lastReadyReveal.draft;
+    history.replaceState(null, '', `?draft=${lastReadyReveal.draft.id}`);
+    showReveal(lastReadyReveal.preview, lastReadyReveal.draft.fields);
+    busy = false;
+    return;
+  }
   showError('#gen-error', err?.message || 'No pudimos generar tu póster en este momento. Inténtalo de nuevo.');
+  const retryBtn = $('#gen-retry-btn');
+  if (retryBtn) retryBtn.hidden = isLimit;
   $('#gen-retry-wrap').hidden = false;
   busy = false;
 }
