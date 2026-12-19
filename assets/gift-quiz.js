@@ -1,7 +1,7 @@
 import { giftBriefMissing } from './gift-brief.js';
 import { loadGiftPhotos, saveGiftPhotos } from './gift-photo-draft.js';
 import { guestAvailable, guestRequest, rememberPortal, saveGuest, storedGuest } from './gift-guest-client.js';
-import { trackGiftCheckout, trackGiftView } from './gift-tracking.js';
+import { giftEventData, trackGiftCheckout } from './gift-tracking.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -974,7 +974,10 @@ $('#reveal-checkout-form').addEventListener('submit', async (e) => {
 // =========================================================================
 
 async function hydrate() {
-  trackGiftView(selectedPlan);
+  try {
+    const ev = giftEventData(selectedPlan);
+    if (ev && typeof window.fbq === 'function') window.fbq('track', 'ViewContent', ev);
+  } catch { /* ignore */ }
 
   const saved = readSaved();
   if (saved?.fields) {
@@ -1003,14 +1006,16 @@ async function hydrate() {
   const storedPhotos = await loadGiftPhotos(PHOTO_SCOPE).catch(() => []);
   if (storedPhotos.length) {
     for (const sp of storedPhotos) {
+      if (!sp?.file) continue;
+      const objUrl = sp.url || URL.createObjectURL(sp.file);
       if (String(sp.label || '').startsWith('Recuerdo real')) {
         if (memoryPhotos.length < 2) {
-          memoryPhotos.push({ file: sp.file, url: sp.url, info: 'Foto guardada ✓', tag: '', note: '' });
+          memoryPhotos.push({ file: sp.file, url: objUrl, info: 'Foto guardada ✓', tag: '', note: '' });
         }
       } else if (!facePhoto) {
-        facePhoto = { file: sp.file, url: sp.url, info: 'Foto guardada ✓' };
+        facePhoto = { file: sp.file, url: objUrl, info: 'Foto guardada ✓' };
       } else if (memoryPhotos.length < 2) {
-        memoryPhotos.push({ file: sp.file, url: sp.url, info: 'Foto guardada ✓', tag: '', note: '' });
+        memoryPhotos.push({ file: sp.file, url: objUrl, info: 'Foto guardada ✓', tag: '', note: '' });
       }
     }
     paintPhotosUI();
