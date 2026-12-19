@@ -19,8 +19,8 @@
 .quiz-choice-card:active,.quiz-tap-option:active{transform:scale(.99)}
 .quiz-choice-card[aria-checked="true"],.quiz-tap-option[aria-checked="true"]{border-color:#78445f;background:#faf1f5;box-shadow:0 0 0 1.5px #78445f}
 .quiz-choice-icon{font-size:23px;line-height:1;margin-bottom:3px}
-.quiz-choice-card strong,.quiz-tap-option strong{font-size:16px;font-weight:700;color:#2f262f;line-height:1.25}
-.quiz-choice-card small,.quiz-tap-option small{font-size:13px;line-height:1.4;color:#746871}
+.quiz-choice-card strong,.quiz-tap-option strong{display:block;font-size:16px;font-weight:700;color:#2f262f;line-height:1.25}
+.quiz-choice-card small,.quiz-tap-option small{display:block;font-size:13px;line-height:1.4;color:#746871;margin-top:3px}
 .quiz-card-grid--compact .quiz-choice-card{flex-direction:row;align-items:center;gap:12px;padding:15px 16px}
 .quiz-card-grid--compact .quiz-choice-icon{margin-bottom:0;font-size:22px}
 

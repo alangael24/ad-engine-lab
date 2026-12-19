@@ -480,7 +480,7 @@ function paintPhotosUI() {
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = 60;
-    input.placeholder = 'Nota opcional (ej. Viaje a Oaxaca)';
+    input.placeholder = 'Ej. Viaje a Oaxaca';
     input.value = mp.note || '';
     input.oninput = () => {
       mp.note = input.value;
