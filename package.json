@@ -9,6 +9,7 @@
     "predev": "npm run build",
     "dev": "wrangler pages dev dist",
     "gift:browser": "uv run --script workers/serverless/gift_browser.py",
+    "gift:sync-cookies": "uv run --script workers/serverless/gift_gemini_webapi.py --sync-from-chrome",
     "check:functions": "wrangler pages functions build --outdir .wrangler/functions-build",
     "predeploy": "npm run build",
     "deploy": "wrangler pages deploy dist --project-name ad-engine-lab"

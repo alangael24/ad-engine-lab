@@ -1920,13 +1920,29 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
             )
         full_prompt = f"{identity_prefix}{anchor_clause}{poster_prompt}"
         if use_web:
-            from gift_gemini_web import generate_image as generate_web_image
+            from gift_gemini_webapi import generate_image as generate_web_image
 
-            img_res = generate_web_image(
-                full_prompt,
-                aspect_ratio="3:4",
-                reference_images_b64=poster_refs,
-            )
+            try:
+                img_res = generate_web_image(
+                    full_prompt,
+                    aspect_ratio="3:4",
+                    reference_images_b64=poster_refs,
+                )
+            except Exception as web_err:
+                allow_api_fb = str(os.environ.get("GIFT_WEB_FALLBACK_API") or "").strip().lower() == "true"
+                if allow_api_fb and gemini_key:
+                    print(f"[gift-draft-preview] gemini_webapi failed ({web_err}), falling back to Nano Banana API", flush=True)
+                    img_res = call_nano_banana(
+                        full_prompt,
+                        gemini_api_key=gemini_key,
+                        aspect_ratio="3:4",
+                        resolution="1K",
+                        models=["gemini-nano-banana-3", "gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"],
+                        reference_images_b64=poster_refs,
+                        timeout=60,
+                    )
+                else:
+                    raise
         else:
             img_res = call_nano_banana(
                 full_prompt,

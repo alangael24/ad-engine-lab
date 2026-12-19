@@ -19,10 +19,11 @@ app = modal.App("creativerush-gpu")
 orchestrator_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "fonts-dejavu-core")
-    .pip_install("fastapi[standard]", "pillow")
+    .pip_install("fastapi[standard]", "pillow", "gemini-webapi")
     .add_local_file("workers/serverless/ad_orchestrator.py", "/opt/creativerush/workers/serverless/ad_orchestrator.py")
     .add_local_file("workers/serverless/gift_orchestrator.py", "/opt/creativerush/workers/serverless/gift_orchestrator.py")
     .add_local_file("workers/serverless/gift_gemini_web.py", "/opt/creativerush/workers/serverless/gift_gemini_web.py")
+    .add_local_file("workers/serverless/gift_gemini_webapi.py", "/opt/creativerush/workers/serverless/gift_gemini_webapi.py")
     .add_local_file("workers/serverless/native_overlays.py", "/opt/creativerush/workers/serverless/native_overlays.py")
     .add_local_file("workers/serverless/image_router.py", "/opt/creativerush/workers/serverless/image_router.py")
     .add_local_file("workers/serverless/editing_styles.py", "/opt/creativerush/workers/serverless/editing_styles.py")
@@ -626,6 +627,21 @@ class AdPipelineWorker:
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from gift_orchestrator import run_gift_draft_preview
         return run_gift_draft_preview(payload)
+
+    @modal.method()
+    def smoke_webapi_poster(self, payload: dict):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from PIL import Image
+        import io
+        from gift_gemini_webapi import generate_image
+        res = generate_image(
+            str(payload.get("prompt") or "Full-bleed 3:4 Pixar Turning Red 3D scene of a warm couple smiling under golden lights, no text."),
+            aspect_ratio="3:4",
+            reference_images_b64=payload.get("references") or None,
+        )
+        with Image.open(io.BytesIO(res["image_bytes"])) as im:
+            dims = im.size
+        return {"ok": True, "model": res["model"], "bytes": len(res["image_bytes"]), "dims": dims}
 
     @modal.method()
     def run_gift_preview_async(self, payload: dict):
