@@ -962,10 +962,10 @@ $('#reveal-checkout-form').addEventListener('submit', async (e) => {
     return;
   }
 
-  const email = String($('#reveal-email').value || '').trim();
+  const email = String($('#reveal-email')?.value || '').trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     showError('#checkout-error', 'Revisa tu correo electrónico para que podamos enviarte la película.');
-    $('#reveal-email').focus();
+    $('#reveal-email')?.focus();
     return;
   }
 
