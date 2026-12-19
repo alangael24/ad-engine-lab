@@ -488,6 +488,10 @@ export async function generateScriptWithOpenAI(
   // STAGE 2 — Director of Photography (only when Stage 1 returned spoken beats without full English prompts)
   const needsStoryboardPass = normalizedBeats.some((b) => b.imagePrompt.length < 32);
   let visualByIndex = new Map();
+  let heroCharacterPrompt =
+    typeof stage1?.parsed?.heroCharacterPrompt === 'string' && stage1.parsed.heroCharacterPrompt.trim()
+      ? stage1.parsed.heroCharacterPrompt.trim()
+      : null;
   if (needsStoryboardPass) {
     const dirSysPrompt = buildStoryboardDirectorPrompt({
       styleModule: effectiveStyle,
@@ -522,6 +526,9 @@ export async function generateScriptWithOpenAI(
       const key = Number(sc?.index) || idx + 1;
       visualByIndex.set(key, sc);
     });
+    if (typeof stage2?.parsed?.heroCharacterPrompt === 'string' && stage2.parsed.heroCharacterPrompt.trim()) {
+      heroCharacterPrompt = stage2.parsed.heroCharacterPrompt.trim();
+    }
   }
 
   const defaultMotion =
@@ -533,6 +540,9 @@ export async function generateScriptWithOpenAI(
     const fallbackPrompt = `${styleDesc} ${beat.visualIdea ? `Scene action: ${beat.visualIdea}.` : ''} ${
       beat.isProduct ? 'Clearly display the real client product packaging with crisp readable label.' : ''
     }`.trim();
+    const nativeOverlay = vis?.nativeOverlay || beat.nativeOverlay || null;
+    const isNativeAudio = Boolean(vis?.nativeAudio ?? beat.nativeAudio ?? format?.nativeYappingMode);
+    const anchorToScene1 = Boolean(vis?.anchorToScene1 ?? beat.anchorToScene1 ?? (format?.continuousRoomAnchor && idx > 0));
     return {
       id: `s${idx + 1}`,
       index: idx + 1,
@@ -542,6 +552,12 @@ export async function generateScriptWithOpenAI(
       motionPrompt: String(vis?.motionPrompt || beat.motionPrompt || defaultMotion).trim(),
       transition: idx === 0 ? 'cut' : (vis?.transition || beat.transition) === 'continue' ? 'continue' : 'cut',
       isProduct: Boolean(vis?.isProduct ?? beat.isProduct),
+      ...(typeof (vis?.useHeroCharacter ?? beat.useHeroCharacter) === 'boolean'
+        ? { useHeroCharacter: Boolean(vis?.useHeroCharacter ?? beat.useHeroCharacter) }
+        : {}),
+      ...(isNativeAudio ? { nativeAudio: true } : {}),
+      ...(anchorToScene1 ? { anchorToScene1: true } : {}),
+      ...(nativeOverlay && typeof nativeOverlay === 'object' ? { nativeOverlay } : {}),
     };
   });
 
@@ -552,11 +568,16 @@ export async function generateScriptWithOpenAI(
     tone: resolvedTone,
     adFormatId: format?.id || null,
     adFormatName: format?.name || null,
+    ...(format?.continuousRoomAnchor ? { continuousRoomAnchor: true } : {}),
+    ...(format?.nativeYappingMode ? { nativeYappingMode: true } : {}),
+    ...(format?.podcastMirrorSetMode ? { podcastMirrorSetMode: true } : {}),
+    ...(format?.letterboxHookPill ? { podcastLetterbox45: true } : {}),
     scriptFramework: normalizedBlueprint?.scriptDNA?.persuasionFramework || format?.scriptFramework || null,
     styleModule: effectiveStyle,
     editingStyle: normalizedBlueprint?.editingProfile?.presetId || format?.recommendedEditingStyle || null,
     voiceId: format?.recommendedVoice || null,
     hookBanner,
+    ...(heroCharacterPrompt ? { heroCharacterPrompt } : {}),
     angleSummary,
     hookVariants,
     quality,

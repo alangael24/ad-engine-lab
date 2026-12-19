@@ -15,14 +15,17 @@ from pathlib import Path
 import modal
 
 app = modal.App("creativerush-gpu")
-# CPU-only lightweight orchestrator image (FFmpeg + DejaVu fonts, $0.00/hr idle, ~$0.02 MXN per ad assembly)
+# CPU-only lightweight orchestrator image (FFmpeg + DejaVu fonts + Pillow native overlays, $0.00/hr idle, ~$0.02 MXN per ad assembly)
 orchestrator_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg", "fonts-dejavu-core")
-    .pip_install("fastapi[standard]")
+    .pip_install("fastapi[standard]", "pillow")
     .add_local_file("workers/serverless/ad_orchestrator.py", "/opt/creativerush/workers/serverless/ad_orchestrator.py")
+    .add_local_file("workers/serverless/gift_orchestrator.py", "/opt/creativerush/workers/serverless/gift_orchestrator.py")
+    .add_local_file("workers/serverless/native_overlays.py", "/opt/creativerush/workers/serverless/native_overlays.py")
     .add_local_file("workers/serverless/image_router.py", "/opt/creativerush/workers/serverless/image_router.py")
     .add_local_file("workers/serverless/editing_styles.py", "/opt/creativerush/workers/serverless/editing_styles.py")
+    .add_local_dir("workers/serverless/assets", "/opt/creativerush/workers/serverless/assets")
 )
 
 models_vol = modal.Volume.from_name("creativerush-models", create_if_missing=True)
@@ -49,6 +52,9 @@ lightx2v_image = (
         "python -c 'import torch; print(\"CUDA128 OK:\", torch.__version__, torch.version.cuda)'",
     )
     .add_local_file("workers/serverless/lightx2v_worker.py", "/opt/creativerush/workers/serverless/lightx2v_worker.py")
+    .add_local_file("workers/serverless/spectral_tracing.py", "/opt/creativerush/workers/serverless/spectral_tracing.py")
+    .add_local_file("workers/serverless/spectral_tracing_image.py", "/opt/creativerush/workers/serverless/spectral_tracing_image.py")
+    .add_local_dir("workers/serverless/calibration", "/opt/creativerush/workers/serverless/calibration")
     .add_local_file("workers/serverless/h3_image_worker.py", "/opt/creativerush/workers/serverless/h3_image_worker.py")
 )
 
@@ -98,6 +104,40 @@ qwen_img_image = (
     .add_local_file("workers/serverless/qwen_image_modal_worker.py", "/opt/creativerush/workers/serverless/qwen_image_modal_worker.py")
 )
 
+IDEOGRAM46_DIFFUSERS_WHL = (
+    "https://huggingface.co/spaces/ideogram-ai/ideogram-4.6/resolve/main/"
+    "wheels/diffusers-0.44.0.dev0-py3-none-any.whl"
+)
+
+ideogram46_image = (
+    modal.Image.from_registry(
+        "pytorch/pytorch:2.10.0-cuda13.0-cudnn9-runtime",
+        add_python="3.12",
+    )
+    .apt_install("git", "curl", "libgl1", "libglib2.0-0")
+    .pip_install(
+        "transformers>=5.24.0",
+        "accelerate",
+        "safetensors",
+        "sentencepiece",
+        "torchvision",
+        "regex",
+        "huggingface_hub>=1.32.0,<2.0",
+        "opencv-python-headless",
+        "peft>=0.22",
+        "pillow",
+    )
+    .run_commands(
+        f"pip install --no-cache-dir --no-deps --force-reinstall '{IDEOGRAM46_DIFFUSERS_WHL}'",
+        "pip install --no-cache-dir requests hf_transfer einops protobuf",
+    )
+    .env({"HF_XET_HIGH_PERFORMANCE": "1"})
+    .add_local_file("workers/serverless/ideogram46_worker.py", "/opt/creativerush/workers/serverless/ideogram46_worker.py")
+    .add_local_file("workers/serverless/spectral_tracing.py", "/opt/creativerush/workers/serverless/spectral_tracing.py")
+    .add_local_file("workers/serverless/spectral_tracing_image.py", "/opt/creativerush/workers/serverless/spectral_tracing_image.py")
+    .add_local_dir("workers/serverless/calibration", "/opt/creativerush/workers/serverless/calibration")
+)
+
 
 def _boot_comfy_server():
     attn = "--use-pytorch-cross-attention"
@@ -135,15 +175,13 @@ def _boot_comfy_server():
 
 
 @app.cls(
-    gpu="H100",           # Dedicated H100 80GB + SageAttention 2.2.0 SM90 + FP8 + AdaLN cache (54.5 GB VRAM, 21 GB headroom @ 720p 124f) + GPU Snapshot!
+    gpu="H100",           # Dedicated H100 80GB + SageAttention 2.2.0 SM90 + FP8 + AdaLN cache (54.5 GB VRAM, ~34s direct NVMe boot — 2.4x faster than 83.7s 55GB GPU snapshot!)
     cpu=4.0,
-    memory=(32768, 163840),  # 32 GiB base (saves RAM $/hr) + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
+    memory=(32768, 65536),
     image=lightx2v_image,
     volumes={"/models": models_vol},
-    enable_memory_snapshot=True,
-    experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,     # Guaranteed $0.00/hr at idle
-    scaledown_window=20,  # Cuts idle GPU tail (-55% vs 45s) while staying warm across back-to-back batches ($0.00/hr after 20s)
+    scaledown_window=5,   # Cuts idle GPU tail (-75% vs 20s) — batches execute in 1 RPC ($0.00/hr after 5s)
     max_containers=10,    # Up to 10 parallel GPUs (5 simultaneous 60s ads on 2x H100 each!)
     retries=0,            # Never auto-retry crashing GPU jobs in a hidden burn loop
     timeout=480,          # Hard 8-min kill-switch per H100 batch
@@ -152,7 +190,7 @@ def _boot_comfy_server():
 class H3LightX2VWorker:
     """Primary Palanca #3 worker: native LightX2V + SageAttention 2 + AdaLN Cache + 8-step v1.2."""
 
-    @modal.enter(snap=True)
+    @modal.enter()
     def start(self):
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from lightx2v_worker import LightX2VH3Runner
@@ -199,6 +237,21 @@ class H3LightX2VWorker:
             "boot_ts": getattr(self.worker, "boot_ts", None),
             "now_ts": round(time.time(), 2),
         }
+
+    @modal.method()
+    def calibrate_spectral_tracing(self, payload: dict):
+        """Offline Spectral Tracing calibration (Appendix B.2) on pruebas-e2e-2."""
+        prompts = list((payload or {}).get("prompts") or [])
+        return self.worker.calibrate_spectral_tracing(
+            prompts,
+            height=int(payload.get("height", 1312)),
+            width=int(payload.get("width", 736)),
+            num_frames=int(payload.get("numFrames", 22)),
+            start_short_side=int(payload.get("startShortSide", 30)),
+            delta=float(payload.get("delta", 0.01)),
+            base_seed=int(payload.get("baseSeed", 1000)),
+            return_raw_spectra=bool(payload.get("returnRawSpectra", False)),
+        )
 
     @modal.method()
     def run_batch_clips(self, jobs: list[dict]):
@@ -261,7 +314,7 @@ class H3VideoWorker:
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,
-    scaledown_window=20,
+    scaledown_window=5,
     max_containers=8,
     retries=0,
     timeout=240,
@@ -334,7 +387,7 @@ class Qwen3TTSWorker:
     image=qwen_img_image,
     volumes={"/models": models_vol},
     min_containers=0,
-    scaledown_window=15,
+    scaledown_window=5,
     max_containers=8,
     retries=0,
     timeout=240,
@@ -372,15 +425,13 @@ class QwenImageWorker:
 
 
 @app.cls(
-    gpu="H100",           # MiniMax-H3-Image 6-step (68.99 GB VRAM via FP8 TE + bit-exact AdaLN cache + BF16 DiT; 13% cheaper & faster than H200!)
+    gpu="H100",           # MiniMax-H3-Image 6-step (68.99 GB VRAM via FP8 TE + bit-exact AdaLN cache + BF16 DiT; direct NVMe boot beats 69GB GPU snapshot!)
     cpu=4.0,
-    memory=(32768, 163840),  # 32 GiB base (saves RAM $/hr) + 160 GiB burst ceiling so cuda-checkpoint never OOMs during GPU snapshot!
+    memory=(32768, 65536),
     image=lightx2v_image,
     volumes={"/models": models_vol},
-    enable_memory_snapshot=True,
-    experimental_options={"enable_gpu_snapshot": True},
     min_containers=0,
-    scaledown_window=15,  # Previews run in 1 batch call; scale to $0.00/hr fast after 15s idle
+    scaledown_window=5,   # Previews run in 1 batch call; scale to $0.00/hr fast after 5s idle
     max_containers=4,
     retries=0,
     timeout=300,
@@ -389,7 +440,7 @@ class QwenImageWorker:
 class H3ImageWorker:
     """Photorealistic human faces, UGC & multi-reference i2i via MiniMax-H3-Image (6 steps)."""
 
-    @modal.enter(snap=True)
+    @modal.enter()
     def start(self):
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from h3_image_worker import H3ImageRunner
@@ -429,6 +480,70 @@ class H3ImageWorker:
 
 
 @app.cls(
+    gpu="H100",           # Ideogram 4.6 Dev BF16 (~32.6 GB VRAM, 17.6s NVMe load with local_files_only=True — faster than 30.8s 32GB GPU snapshot!)
+    cpu=4.0,
+    memory=(32768, 98304),
+    image=ideogram46_image,
+    volumes={"/models": models_vol},
+    min_containers=0,
+    scaledown_window=5,
+    max_containers=4,
+    retries=0,
+    timeout=300,
+    secrets=[modal.Secret.from_name("creativerush-worker-secrets")],
+)
+class Ideogram46Worker:
+    """Primary Web-UI still generator & zero-drift snapback editor (Ideogram 4.6 Dev BF16).
+
+    Internal RPC-only (no public third-party API endpoint), compliant with Ideogram 4.6
+    Small Business Commercial Use (<$1M USD annual revenue, Sec. 1(i) & 2(b)).
+    """
+
+    @modal.enter()
+    def start(self):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from ideogram46_worker import Ideogram46Runner
+        self.runner = Ideogram46Runner(
+            model_dir=os.environ.get("IDEOGRAM46_MODEL_DIR", "/models/ideogram-4.6-dev"),
+        )
+        self.runner.start()
+
+    @modal.exit()
+    def stop(self):
+        if getattr(self, "runner", None):
+            self.runner.close()
+
+    @modal.method()
+    def snapshot_status(self):
+        return {
+            "ok": True,
+            "worker": "Ideogram46Worker",
+            "gpu_name": getattr(self.runner, "gpu_name", None),
+            "load_seconds": getattr(self.runner, "load_seconds", None),
+            "vram_alloc_gb": getattr(self.runner, "vram_alloc_gb", None),
+            "boot_ts": getattr(self.runner, "boot_ts", None),
+            "now_ts": round(time.time(), 2),
+        }
+
+    @modal.method()
+    def generate_rpc(self, payload: dict):
+        return self.runner.generate(payload)
+
+    @modal.method()
+    def generate_batch_rpc(self, items: list[dict]):
+        return self.runner.generate_batch(items)
+
+    @modal.method()
+    def edit_still_rpc(self, payload: dict):
+        return self.runner.edit_still(payload)
+
+    @modal.method()
+    def calibrate_spectral_tracing(self, payload: dict):
+        """Offline Spectral Tracing calibration for Ideogram 4.6 Dev on pruebas-e2e-2."""
+        return self.runner.calibrate_spectral_tracing(payload)
+
+
+@app.cls(
     cpu=4.0,
     memory=4096,
     image=orchestrator_image,
@@ -436,7 +551,7 @@ class H3ImageWorker:
     scaledown_window=65,  # Stay warm across consecutive previews & QC regens, $0.00/hr idle after 65s
     max_containers=10,
     retries=0,
-    timeout=600,
+    timeout=1500,         # Up to 25 min for full zero-click autopilot gift movies (Phase 1 + Phase 2)
     secrets=[modal.Secret.from_name("creativerush-worker-secrets")],
 )
 class AdPipelineWorker:
@@ -447,6 +562,7 @@ class AdPipelineWorker:
         sys.path.insert(0, "/opt/creativerush/workers/serverless")
         from ad_orchestrator import run_prepare_preview
         tts_cls = Qwen3TTSWorker()
+        ideogram_cls = Ideogram46Worker()
         h3_img_cls = H3ImageWorker()
         qwen_img_cls = QwenImageWorker()
         return run_prepare_preview(
@@ -455,6 +571,20 @@ class AdPipelineWorker:
             qwen_image_fn=lambda req: qwen_img_cls.generate_rpc.remote(req),
             h3_image_fn=lambda req: h3_img_cls.generate_rpc.remote(req),
             h3_image_batch_fn=lambda items: h3_img_cls.generate_batch_rpc.remote(items),
+            ideogram_image_fn=lambda req: ideogram_cls.generate_rpc.remote(req),
+            ideogram_image_batch_fn=lambda items: ideogram_cls.generate_batch_rpc.remote(items),
+        )
+
+    @modal.method()
+    def run_edit_still_async(self, payload: dict):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from ad_orchestrator import run_edit_still
+        ideogram_cls = Ideogram46Worker()
+        h3_img_cls = H3ImageWorker()
+        return run_edit_still(
+            payload,
+            ideogram_edit_fn=lambda req: ideogram_cls.edit_still_rpc.remote(req),
+            h3_image_fn=lambda req: h3_img_cls.generate_rpc.remote(req),
         )
 
     @modal.method()
@@ -463,6 +593,7 @@ class AdPipelineWorker:
         from ad_orchestrator import run_render_final
         h3_cls = H3LightX2VWorker()
         tts_cls = Qwen3TTSWorker()
+        ideogram_cls = Ideogram46Worker()
         h3_img_cls = H3ImageWorker()
         return run_render_final(
             payload,
@@ -470,6 +601,65 @@ class AdPipelineWorker:
             h3_batch_spawn_fn=lambda jobs: h3_cls.run_batch_clips.spawn(jobs),
             tts_fn=lambda req: tts_cls.synthesize_rpc.remote(req),
             h3_image_batch_fn=lambda items: h3_img_cls.generate_batch_rpc.remote(items),
+            ideogram_image_batch_fn=lambda items: ideogram_cls.generate_batch_rpc.remote(items),
+        )
+
+    @modal.method()
+    def run_gift_autopilot_async(self, payload: dict):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from gift_orchestrator import run_gift_autopilot
+        tts_cls = Qwen3TTSWorker()
+        h3_img_cls = H3ImageWorker()
+        h3_cls = H3LightX2VWorker()
+        return run_gift_autopilot(
+            payload,
+            tts_fn=lambda req: tts_cls.synthesize_rpc.remote(req),
+            h3_image_fn=lambda req: h3_img_cls.generate_rpc.remote(req),
+            h3_image_batch_fn=lambda items: h3_img_cls.generate_batch_rpc.remote(items),
+            h3_batch_spawn_fn=lambda jobs: h3_cls.run_batch_clips.spawn(jobs),
+            h3_modal_fn=lambda req: h3_cls.smoke_clip.remote(req),
+        )
+
+    @modal.method()
+    def run_gift_draft_preview_async(self, payload: dict):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from gift_orchestrator import run_gift_draft_preview
+        return run_gift_draft_preview(payload)
+
+    @modal.method()
+    def run_gift_preview_async(self, payload: dict):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from gift_orchestrator import run_gift_prepare_preview
+        tts_cls = Qwen3TTSWorker()
+        h3_img_cls = H3ImageWorker()
+        return run_gift_prepare_preview(
+            payload,
+            tts_fn=lambda req: tts_cls.synthesize_rpc.remote(req),
+            h3_image_fn=lambda req: h3_img_cls.generate_rpc.remote(req),
+            h3_image_batch_fn=lambda items: h3_img_cls.generate_batch_rpc.remote(items),
+        )
+
+    @modal.method()
+    def run_gift_regen_still_async(self, payload: dict):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from gift_orchestrator import run_gift_regen_still
+        h3_img_cls = H3ImageWorker()
+        return run_gift_regen_still(
+            payload,
+            h3_image_fn=lambda req: h3_img_cls.generate_rpc.remote(req),
+        )
+
+    @modal.method()
+    def run_gift_render_async(self, payload: dict):
+        sys.path.insert(0, "/opt/creativerush/workers/serverless")
+        from gift_orchestrator import run_gift_render_movie
+        h3_cls = H3LightX2VWorker()
+        tts_cls = Qwen3TTSWorker()
+        return run_gift_render_movie(
+            payload,
+            h3_batch_spawn_fn=lambda jobs: h3_cls.run_batch_clips.spawn(jobs),
+            h3_modal_fn=lambda req: h3_cls.smoke_clip.remote(req),
+            tts_fn=lambda req: tts_cls.synthesize_rpc.remote(req),
         )
 
     @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
@@ -479,7 +669,25 @@ class AdPipelineWorker:
         if action == "prepare_preview":
             call = self.run_preview_async.spawn(payload)
             return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
+        if action == "edit_still":
+            call = self.run_edit_still_async.spawn(payload)
+            return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
         if action == "render_final":
             call = self.run_render_async.spawn(payload)
+            return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
+        if action == "gift_autopilot":
+            call = self.run_gift_autopilot_async.spawn(payload)
+            return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
+        if action == "gift_draft_preview":
+            call = self.run_gift_draft_preview_async.spawn(payload)
+            return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
+        if action == "gift_prepare_preview":
+            call = self.run_gift_preview_async.spawn(payload)
+            return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
+        if action == "gift_regen_still":
+            call = self.run_gift_regen_still_async.spawn(payload)
+            return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
+        if action == "gift_render_movie":
+            call = self.run_gift_render_async.spawn(payload)
             return {"ok": True, "queued": True, "action": action, "callId": call.object_id}
         return {"ok": False, "error": "ORCHESTRATOR_INVALID_ACTION"}

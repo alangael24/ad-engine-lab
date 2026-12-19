@@ -41,7 +41,7 @@ export const CONCEPT_PLAYBOOKS = Object.freeze({
       'Usa una columna de progresión escalada con marcadores concretos: Día 1 → Día 7 / Día 14 → Día 30 → Día 90 / Día 365 (o Hora 1 → Hora 24 / Nivel 1 → Nivel 5). Cada escena sube la intensidad y cierra con mini-loops de retención ("...pero eso no es nada comparado con el Día 30").',
       'Cada frase debe traducir el beneficio o dolor en una IMAGEN FÍSICA VISCERAL (nunca adjetivos corporativos vacíos como "revolucionario", "solución integral" o "increíble"). Frases cortas, directas y cinematográficas.',
       'El giro ("the turn"): construye primero la tensión o el dolor real y luego introduce el producto en un solo beat limpio como la respuesta al loop ("Entonces pruebas [producto]..."), seguido de la transformación triunfal y un CTA suave ligado a la oferta/garantía.',
-      'EL MISMO ESQUELETO aparece en CADA escena. En imagePrompt usa SIEMPRE el Character Bible fijo: esqueleto anatómico completo proporciones adultas en hueso marfil realista (NO chibi, NO terrorífico) con grandes ojos expresivos de caricatura (esclerótica blanca y pupilas oscuras), en un mundo fotorrealista cinematográfico coherente con el brief. Varía encuadres (plano abierto -> medio -> reacción con humanos -> primer plano sosteniendo el producto -> toma final triunfal).',
+      'EL MISMO ESQUELETO protagoniza el anuncio de principio a fin (sin encasillarlo a un único diseño rígido: adapta estilo, accesorios, ropa o aura/órganos al brief del cliente — por defecto usa hueso marfil expresivo estilo Resilia con grandes ojos cartoon y corazón brillante, o cualquier variante que pida el brief como neón rayos-X, deportivo, casual o comedia). Define ese protagonista único en heroCharacterPrompt (retrato 1:1 limpio) y varía encuadres entre escenas.',
       'En motionPrompt describe SOLO 1 acción del esqueleto + 1 movimiento simple de cámara (24fps fluido, sin parpadeo, sin diálogo ni texto en pantalla).',
     ].join('\n'),
     characterBible: SKELETON_CHARACTER_BIBLE,
@@ -110,7 +110,7 @@ export function buildScriptSystemPrompt({ styleModule = 'ugc_realista', targetSe
   const baseHeader =
     'Eres director creativo senior de Meta Ads y TikTok Ads virales en México/LATAM (estilo retención máxima, CERO comerciales aburridos de radio/TV). ' +
     'Devuelve SOLO JSON válido (sin markdown) con esta estructura exacta: ' +
-    '{"hookBanner":"TEXTO CORTO MAYUSCULAS MAX 38 CHARS","scenes":[{"text":"frase ultra directa y natural en español mexicano de 6-10 palabras (~2.5-3.2 seg)","imagePrompt":"detailed English 9:16 single full-frame visual prompt, strictly zero text overlays, zero captions, zero watermarks","motionPrompt":"slow smooth steady 24fps camera motion, zero flicker, no lipsync, no text","transition":"cut","isProduct":false}]}. ' +
+    '{"hookBanner":"TEXTO CORTO MAYUSCULAS MAX 38 CHARS","heroCharacterPrompt":"clean English 1:1 portrait prompt for ONE unique protagonist tailored to this brief (or null if product-only)","scenes":[{"text":"frase ultra directa y natural en español mexicano de 6-10 palabras (~2.5-3.2 seg)","imagePrompt":"detailed English 9:16 single full-frame visual prompt, strictly zero text overlays, zero captions, zero watermarks","motionPrompt":"slow smooth steady 24fps camera motion, zero flicker, no lipsync, no text","transition":"cut","isProduct":false,"useHeroCharacter":true}]}. ' +
     `Duración objetivo: ~${targetSeconds} segundos en formato vertical 9:16 con CORTES RÁPIDOS (cada escena dura ~2.5 a 3.3 segundos, nunca diapositivas lentas de 6 segundos). ` +
     'LEY ANTI-COMERCIAL GENÉRICO: cuenta una HISTORIA REAL con tensión, humor o mecanismo visual impactante (NUNCA una lista aburrida de características). ' +
     'PROHIBIDO usar frases clichés ("solución integral", "revolucionario", "pide la tuya hoy mismo", "transforma tu vida") y PROHIBIDO deletrear dominios en voz alta ("punto eme equis", "punto com"). ' +
@@ -142,7 +142,10 @@ export function enforcePlaybookPromptGuards(scenes, styleModule) {
     let mot = String(sc.motionPrompt || '').trim();
 
     if (mod === 'skeleton_3d') {
-      if (!/ivory-cream bones|anatomical skeleton/i.test(img)) {
+      // Only inject default skeleton bible as fallback when the prompt doesn't already specify a custom skeleton design
+      const hasCustomSkeleton = /\b(skeleton|skull|bones|x-?ray\s+skeleton|ribcage)\b/i.test(img);
+      const isProductOnly = sc.useHeroCharacter === false || /\b(packshot|bottle only|jar only|macro product|cutaway)\b/i.test(img);
+      if (!hasCustomSkeleton && !isProductOnly) {
         img = `${SKELETON_CHARACTER_BIBLE} ${img}`.trim();
       }
       if (!/9:16/i.test(img)) img = `9:16 vertical cinematic 3D animated render. ${img}`;

@@ -273,9 +273,16 @@ export async function postStudioPreview(context) {
           : Promise.resolve(null),
       ]);
       let hookVariants = Array.isArray(body.hookVariants) ? body.hookVariants.slice(0, 5) : [];
+      let heroCharacterPrompt =
+        typeof body.heroCharacterPrompt === 'string' && body.heroCharacterPrompt.trim()
+          ? body.heroCharacterPrompt.trim()
+          : null;
       if (llmScript?.scenes?.length >= 2) {
         presetScenes = llmScript.scenes;
         if (!hookBanner && llmScript.hookBanner) hookBanner = llmScript.hookBanner;
+        if (!heroCharacterPrompt && typeof llmScript.heroCharacterPrompt === 'string' && llmScript.heroCharacterPrompt.trim()) {
+          heroCharacterPrompt = llmScript.heroCharacterPrompt.trim();
+        }
         if (!hookVariants.length && Array.isArray(llmScript.hookVariants)) {
           hookVariants = llmScript.hookVariants.slice(0, 5);
         }
@@ -299,6 +306,8 @@ export async function postStudioPreview(context) {
         aspectRatio: initialPreview.aspectRatio,
         targetSeconds: initialPreview.targetSeconds,
         ...(hookBanner ? { hookBanner } : {}),
+        ...(heroCharacterPrompt ? { heroCharacterPrompt } : {}),
+        ...(body.characterRefImagePath ? { characterRefImagePath: body.characterRefImagePath } : {}),
         ...(hookVariants.length ? { hookVariants } : {}),
         ...(presetScenes ? { presetScenes } : {}),
         ...(productLabelAnalysis ? { productLabelAnalysis } : {}),
@@ -383,13 +392,20 @@ export async function postStudioPreview(context) {
       return json({ ok: true, revision: upd.data.revision, preview: updated });
     }
 
-    if (action === 'regen_still') {
+    if (action === 'regen_still' || action === 'edit_still') {
+      const instruction = String(body.instruction || '').trim();
       const updated = requestSceneStillRegen(currentPreview, {
         sceneId: body.sceneId,
-        instruction: body.instruction || '',
+        instruction,
         newImageAssetId: body.newImageAssetId || null,
         newImageUrl: body.newImageUrl || null,
       });
+      const willDispatchEdit = Boolean(!body.newImageUrl && instruction && context.env?.MODAL_ORCHESTRATOR_URL);
+      if (willDispatchEdit && Array.isArray(updated.scenes)) {
+        updated.scenes = updated.scenes.map((sc) =>
+          sc.id === body.sceneId ? { ...sc, editing: true } : sc,
+        );
+      }
       const upd = await db
         .from('studio_projects')
         .update({ data: { ...project.data, storyboardPreview: updated }, revision: project.revision + 1 })
@@ -399,7 +415,18 @@ export async function postStudioPreview(context) {
         .select('id,revision')
         .single();
       if (upd.error) throw upd.error;
-      return json({ ok: true, revision: upd.data.revision, preview: updated });
+      let dispatch = null;
+      if (willDispatchEdit) {
+        dispatch = await dispatchModalOrchestrator(context.env, {
+          action: 'edit_still',
+          projectId: project.id,
+          userId: user.id,
+          sceneId: body.sceneId,
+          instruction,
+          ...(body.snapback !== undefined ? { snapback: Boolean(body.snapback) } : {}),
+        });
+      }
+      return json({ ok: true, revision: upd.data.revision, preview: updated, ...(dispatch ? { dispatch } : {}) });
     }
 
     if (action === 'approve') {

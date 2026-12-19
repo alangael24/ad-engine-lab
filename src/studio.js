@@ -8,7 +8,7 @@ export const ERRORS={H3_PROMPT_OFFLINE:[503,'La dirección del clip no está dis
 export function studioError(error){const code=Object.keys(ERRORS).find(c=>c===error?.code||c===error?.message);return code?json({error:ERRORS[code][1],code},ERRORS[code][0]):apiError(error);}
 export async function own(db,table,userId,id){if(!UUID.test(id||''))fail('STUDIO_NOT_FOUND');const {data,error}=await db.from(table).select('*').eq('id',id).eq('user_id',userId).maybeSingle();if(error)throw error;if(!data)fail('STUDIO_NOT_FOUND');return data;}
 export async function signed(db,bucket,path,download=false){const {data,error}=await db.storage.from(bucket).createSignedUrl(path,900,download?{download:true}:{});if(error)throw error;return data.signedUrl;}
-export async function studioAvailability(db,env){const r=await db.from('studio_workers').select('id').gt('last_seen_at',new Date(Date.now()-90000).toISOString()).limit(1);return {generation:await generationAvailability(db,env),assembly:!r.error&&r.data?.length>0,voiceSynthesis:false};}
+export async function studioAvailability(db,env){const hasModal=Boolean(env?.MODAL_ORCHESTRATOR_URL);const r=hasModal?{error:null,data:[{id:'modal-serverless'}]}:await db.from('studio_workers').select('id').gt('last_seen_at',new Date(Date.now()-90000).toISOString()).limit(1);return {generation:await generationAvailability(db,env),assembly:hasModal||(!r.error&&r.data?.length>0),voiceSynthesis:Boolean(env?.MODAL_QWEN_TTS_URL||hasModal)};}
 export async function uploadAsset(context,db,user,url){
  const kind=url.searchParams.get('kind'),name=decodeURIComponent(context.request.headers.get('x-file-name')||'Archivo').slice(0,180);
  if(!['image','voice','narration','clip'].includes(kind))fail('STUDIO_UPLOAD');

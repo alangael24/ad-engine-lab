@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import {fulfillGuest} from '../../../src/gift-guest.js';
+import {maybeAutoDispatchGiftPreview} from '../../../src/gift-pipeline.js';
 import {
   PLAN_BY_PAYMENT_LINK,
   SUBSCRIPTION_PLAN_BY_PRICE_ID,
@@ -82,12 +83,18 @@ async function ensureAccount(supabase, email, redirectTo) {
   if (createError && !isExistingUserError(createError)) throw error;
 }
 
-async function grantPurchase(supabase, event, session, plan, paymentLinkId, env) {
+async function grantPurchase(supabase, event, session, plan, paymentLinkId, env, context = null) {
   if (plan.videoSeconds && (session.payment_status !== 'paid' || session.currency !== 'mxn' || session.amount_total !== plan.amount * 100)) {
     throw new Error('Package payment does not match the fixed price and currency.');
   }
   if(String(session.client_reference_id||'').startsWith('gift_')) {
-    return fulfillGuest(supabase,event,session,plan,paymentLinkId);
+    const fulfilled = await fulfillGuest(supabase,event,session,plan,paymentLinkId);
+    const giftOrderId = fulfilled?.orderId || fulfilled?.order_id || fulfilled?.id;
+    if (giftOrderId && env?.GIFT_AUTO_PIPELINE_ENABLED === 'true') {
+      const q = await supabase.from('gift_orders').select('id,user_id,status,personalization').eq('id', giftOrderId).maybeSingle();
+      if (!q.error && q.data) maybeAutoDispatchGiftPreview({ env, waitUntil: context?.waitUntil?.bind(context) }, q.data);
+    }
+    return fulfilled;
   }
   const email = normalizeEmail(session.customer_details?.email || session.customer_email);
   if (!email) throw new Error("La sesión pagada no contiene un correo de cliente.");
@@ -175,7 +182,7 @@ export async function onRequestPost({ request, env }) {
     const plan = PLAN_BY_PAYMENT_LINK[paymentLinkId];
     if (!plan) return json({ received: true, ignored: true, reason: "unknown_payment_link" });
 
-    const result = await grantPurchase(getSupabaseAdmin(env), event, session, plan, paymentLinkId, env);
+    const result = await grantPurchase(getSupabaseAdmin(env), event, session, plan, paymentLinkId, env, context);
     return json({ received: true, applied: Boolean(result?.applied) });
   } catch (error) {
     const signatureError = /signature|payload/i.test(error?.message || "");

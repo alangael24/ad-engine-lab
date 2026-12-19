@@ -13,89 +13,81 @@
 <body data-onboarding="plans">
   <header class="on-nav"><a class="on-logo" href="/" aria-label="CreativeRush">Creative<span>Rush</span></a><button class="text-button" id="signout" type="button" hidden>Cambiar de cuenta</button></header>
   <main class="on-main plans-main">
-    <ol class="on-steps" aria-label="Pasos para empezar"><li class="done"><span>✓</span> Tu cuenta</li><li aria-current="step"><span>2</span> Tu paquete</li><li><span>3</span> Tu anuncio</li></ol>
+    <ol class="on-steps" aria-label="Pasos para empezar"><li aria-current="step"><span>1</span> Elige tu paquete</li><li><span>2</span> Pago seguro</li><li><span>3</span> Tu anuncio</li></ol>
     <div class="on-heading plans-heading">
-      <p class="on-eyebrow">DE TU IDEA AL VIDEO FINAL</p>
-      <h1>Un anuncio completo.<br><span>Sin hacerlo todo tú.</span></h1>
-      <p>Describe tu idea o trae tu guion. Recibe un video con voz, animación y edición, listo para descargar y probar.</p>
+      <p class="on-eyebrow">PAGO ÚNICO EN MXN · SIN SUSCRIPCIONES</p>
+      <h1>Anuncios que venden.<br><span>Sin grabar ni uno.</span></h1>
+      <p>Pagas solo los anuncios que generas, como la gasolina del coche. Sube una foto de tu producto y genera anuncios UGC, Podcast, Pixar o 3D en 5 minutos — desde $67 MXN.</p>
     </div>
-    <div class="billing-pill">Pago único o mensual <span>Sin plazos forzosos</span></div>
+    <div class="billing-pill">Pago único en MXN con Mercado Pago <span>Sin suscripciones · saldo nunca vence</span></div>
+    <div class="urgency-banner" role="note">
+      <span class="urgency-dot" aria-hidden="true"></span>
+      <span><strong>Promoción de lanzamiento para México (hasta hoy 23:59):</strong> hasta <strong>67% OFF</strong> sobre tarifa regular ($200/anuncio) + <strong>3 clones de voz gratis</strong> (valor $450 MXN).</span>
+      <span class="urgency-timer" data-midnight-timer>--:--:--</span>
+    </div>
     <p id="selected-plan-banner" class="selected-plan-banner" hidden></p>
-    <div class="package-grid package-grid-4">
-      <section class="plan-card" aria-labelledby="plan-prueba">
-        <div class="plan-topline"><span class="plan-label">PARA PROBAR</span></div>
-        <h2 id="plan-prueba">Prueba</h2>
-        <p class="plan-purpose">Valida el flujo con tu producto sin suscripción.</p>
-        <div class="plan-price">$299 <span>MXN</span></div>
-        <p class="price-detail"><strong>1 anuncio de 1 min</strong> (60 s) · pago único</p>
+    <div class="package-grid">
+      <section class="plan-card" aria-labelledby="plan-pack2">
+        <div class="plan-topline"><span class="plan-label">BIENVENIDA 2×1</span><span class="plan-value">$100 / anuncio</span></div>
+        <h2 id="plan-pack2">Bienvenida 2×1</h2>
+        <p class="plan-purpose">Valida dos ángulos o formatos distintos con tu producto sin suscripción.</p>
+        <div class="plan-compare"><del class="plan-strike">$400 MXN</del><span class="plan-save">AHORRAS 50%</span></div>
+        <div class="plan-price">$200 <span>MXN</span></div>
+        <p class="price-detail"><strong>2 anuncios de 1 min</strong> (2 min totales) · pago único</p>
         <ul class="package-includes">
-          <li>1 anuncio completo de hasta 60 segundos</li>
-          <li>Guion, subtítulos y 6 voces LATAM verificadas</li>
-          <li>Referencia de producto real en 720p</li>
-          <li>Descarga directa sin marca de agua</li>
+          <li>2 anuncios de 1 min o 4 anuncios de 30 s</li>
+          <li><strong>3 voces clonadas gratis</strong> (valor $450 MXN)</li>
+          <li>Todos los estilos: UGC, Podcast, Pixar y 3D</li>
+          <li>Tu producto real en calidad HD sin marca de agua</li>
         </ul>
-        <button type="button" class="on-button" data-plan="prueba_299" data-label="Elegir Prueba →" disabled>Comprobando cuenta…</button>
+        <button type="button" class="on-button" data-plan="pack2_200" data-label="Probar 2 anuncios por $200 →">Probar 2 anuncios por $200 →</button>
+        <p class="plan-urgency-note">Precio lanzamiento 2×1 · ahorras $200 MXN</p>
       </section>
 
-      <section class="plan-card" aria-labelledby="plan-pack3">
-        <div class="plan-topline"><span class="plan-label">PAGO ÚNICO</span><span class="plan-value">Ahorras $298</span></div>
-        <h2 id="plan-pack3">Pack 3 anuncios</h2>
-        <p class="plan-purpose">Prueba tres ángulos o hooks distintos en tu campaña.</p>
-        <div class="plan-price" id="pack3-price">$599 <span>MXN</span></div>
-        <p class="price-detail" id="pack3-detail"><strong>$200 MXN por anuncio</strong> (180 s) · pago único</p>
+      <section class="plan-card" aria-labelledby="plan-pack6">
+        <div class="plan-topline"><span class="plan-label">PAGO ÚNICO</span><span class="plan-value">$91.50 / anuncio</span></div>
+        <h2 id="plan-pack6">Pack 6 anuncios</h2>
+        <p class="plan-purpose">Prueba distintos ganchos, guiones y estilos en tu campaña activa.</p>
+        <div class="plan-compare"><del class="plan-strike">$1,200 MXN</del><span class="plan-save">AHORRAS 54%</span></div>
+        <div class="plan-price">$549 <span>MXN</span></div>
+        <p class="price-detail"><strong>6 anuncios de 1 min</strong> (6 min totales) · pago único</p>
         <ul class="package-includes">
-          <li>3 anuncios de 1 min o 6 de 30 s</li>
-          <li>Combina estilos: UGC, demo y 3D</li>
-          <li>6 voces LATAM verificadas y regeneración por escena</li>
-          <li>Saldo sin vencimiento</li>
+          <li>6 anuncios de 1 min o 12 anuncios de 30 s</li>
+          <li><strong>3 voces clonadas gratis</strong> (valor $450 MXN)</li>
+          <li>Combina UGC, Podcast (2 personas), Pixar y 3D</li>
+          <li>Cambia cualquier escena individual sin rehacer todo</li>
         </ul>
-        <label class="voice-addon" for="pack3-voice-addon">
-          <input type="checkbox" id="pack3-voice-addon" />
-          <span><strong>+ Clona tu voz</strong> (+$49 MXN)</span>
-        </label>
-        <button type="button" class="on-button" id="pack3-cta" data-plan="pack3_599" data-label="Elegir Pack 3 →" disabled>Comprobando cuenta…</button>
+        <button type="button" class="on-button" data-plan="pack6_549" data-label="Quiero el Pack 6 ($549) →">Quiero el Pack 6 ($549) →</button>
+        <p class="plan-urgency-note">Ahorras $651 MXN · asegura $91.50/anuncio</p>
       </section>
 
-      <section class="plan-card featured" aria-labelledby="plan-growth">
-        <div class="plan-topline"><span class="plan-label">RECOMENDADO</span><span class="plan-value">$99 / anuncio</span></div>
-        <h2 id="plan-growth">Growth</h2>
-        <p class="plan-purpose">Para tiendas activas en Meta y TikTok que testean cada semana.</p>
-        <div class="plan-price">$990 <span>MXN / mes</span></div>
-        <p class="price-detail"><strong>10 anuncios al mes</strong> (600 s) · cancela cuando quieras</p>
+      <section class="plan-card featured" aria-labelledby="plan-bundle15">
+        <div class="plan-topline"><span class="plan-label">MÁS ELEGIDO</span><span class="plan-value">$67 / anuncio</span></div>
+        <h2 id="plan-bundle15">Bundle Pro 15</h2>
+        <p class="plan-purpose">Paga 10 y llévate 5 gratis. Para tiendas que escalan en Meta y TikTok.</p>
+        <div class="plan-compare"><del class="plan-strike">$3,000 MXN</del><span class="plan-save">AHORRAS 67% · 5 GRATIS</span></div>
+        <div class="plan-price">$1,000 <span>MXN</span></div>
+        <p class="price-detail"><strong>15 anuncios de 1 min</strong> (15 min totales) · pago único</p>
         <ul class="package-includes">
-          <li>10 anuncios de 1 min cada mes</li>
-          <li><strong>1 voz clonada propia incluida</strong> (audio de 10 s)</li>
-          <li>Generación en paralelo</li>
-          <li>Créditos acumulables mientras sigas activo</li>
+          <li><strong>15 anuncios de 1 min</strong> o 30 anuncios de 30 s</li>
+          <li><strong>3 voces clonadas gratis</strong> (valor $450 MXN)</li>
+          <li>Entrega prioritaria: varios anuncios a la vez</li>
+          <li>Saldo acumulable que nunca vence</li>
         </ul>
-        <button type="button" class="on-button" data-plan="growth_990" data-label="Empezar Growth →" disabled>Comprobando cuenta…</button>
-      </section>
-
-      <section class="plan-card" aria-labelledby="plan-agencia">
-        <div class="plan-topline"><span class="plan-label">VOLUMEN Y MARCAS</span><span class="plan-value">$83 / anuncio</span></div>
-        <h2 id="plan-agencia">Agencia</h2>
-        <p class="plan-purpose">Capacidad mensual para múltiples marcas y pruebas en volumen.</p>
-        <div class="plan-price">$2,490 <span>MXN / mes</span></div>
-        <p class="price-detail"><strong>30 anuncios al mes</strong> (1,800 s) · cancela cuando quieras</p>
-        <ul class="package-includes">
-          <li>30 anuncios de 1 min cada mes</li>
-          <li><strong>Hasta 10 voces clonadas</strong> para tus marcas</li>
-          <li>Hasta 4 colas simultáneas con prioridad GPU</li>
-          <li>Créditos acumulables mientras sigas activo</li>
-        </ul>
-        <button type="button" class="on-button" data-plan="agencia_2490" data-label="Elegir Agencia →" disabled>Comprobando cuenta…</button>
+        <button type="button" class="on-button" data-plan="bundle15_1000" data-label="Asegurar 15 anuncios por $1,000 →">Asegurar 15 anuncios por $1,000 →</button>
+        <p class="plan-urgency-note">Ahorras $2,000 MXN · asegura $67/anuncio antes de que suba</p>
       </section>
     </div>
-    <p class="savings-note">Precios en pesos mexicanos (MXN). Cancela suscripciones mensuales en cualquier momento desde tu cuenta.</p>
+    <p class="savings-note">Precios en pesos mexicanos (MXN). Pago único sin cobros automáticos ni plazos forzosos.</p>
     <section class="package-flex" aria-labelledby="flex-title">
       <div class="flex-icon" aria-hidden="true">↗</div>
       <div><h2 id="flex-title">¿Los prefieres más cortos? También puedes.</h2><p>Cada anuncio de 1 minuto puede convertirse en <strong>2 de 30 segundos</strong> o <strong>4 de 15 segundos</strong>. Si tu video dura menos, lo que sobra queda para el siguiente.</p></div>
     </section>
-    <details class="package-terms"><summary>Cómo se usa tu paquete</summary><p>Los paquetes incluyen 60, 180, 600 o 1,800 segundos de video terminado. Solo descontamos la duración final de tu video, redondeada al segundo superior. Los recursos internos y reintentos técnicos no consumen segundos extra.</p></details>
-    <div class="plan-account"><p id="account-email" class="account-email">Comprobando tu cuenta…</p><p id="seconds-balance" class="account-email"></p></div>
+    <details class="package-terms"><summary>Cómo se usa tu paquete</summary><p>Cada paquete incluye 2, 6 o 15 minutos de video terminado que puedes repartir como quieras (anuncios de 1 minuto, de 30 segundos o de 15 segundos). Solo se descuenta la duración del video final que descargas — sin cargos ocultos ni cobros extra por intentos fallidos.</p></details>
+    <div class="plan-account"><p id="account-email" class="account-email">Sin registro previo · tu cuenta se activa automáticamente al pagar. <a href="/cuenta/?mode=login">¿Ya tienes cuenta? Entrar</a></p><p id="seconds-balance" class="account-email"></p></div>
     <p id="on-message" class="on-message" role="status" aria-live="polite"></p>
     <a class="studio-link" id="open-studio" href="/estudio/nuevo/" hidden>Ir a mis anuncios →</a>
-    <p class="on-bottom">Pago seguro con Stripe. No se realiza ningún cobro hasta que lo confirmes.</p>
+    <p class="on-bottom">Pago seguro con Mercado Pago (tarjetas de crédito/débito, SPEI y OXXO). No se realiza ningún cobro hasta que lo confirmes.</p>
     <noscript><p>Activa JavaScript para verificar tu cuenta y continuar al pago.</p></noscript>
     <p class="studio-link"><a href="/estudio/nuevo/">Preparar mi anuncio →</a></p>
   </main>

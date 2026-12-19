@@ -3,7 +3,8 @@ import {modelFetch,workflowApiKey} from './model-provider.js';
 import {json} from './backend.js';
 import {authContext,readJson,readBounded,rpc,UUID} from './generations.js';
 import {own,studioError} from './studio.js';
-import {ANALYSIS_VERSION,FLASH_MODEL,sampleFrames,validateAnalysis,referenceError,referenceDirection} from '../assets/reference-model.js';
+import {WORKFLOW_MODEL as FLASH_MODEL} from '../assets/model-routing.js';
+import {ANALYSIS_VERSION,sampleFrames,validateAnalysis,referenceError,referenceDirection} from '../assets/reference-model.js';
 import {EDITING_STYLE_PRESETS} from './style-modules.js';
 import {
   HOOK_FORMULAS,

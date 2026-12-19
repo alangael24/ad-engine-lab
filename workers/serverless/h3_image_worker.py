@@ -173,7 +173,7 @@ class H3ImageRunner:
         t0 = time.perf_counter()
         os.environ.setdefault("DTYPE", "BF16")
         os.environ.setdefault("SENSITIVE_LAYER_DTYPE", "BF16")
-        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+        # Do NOT set PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True here — CUDA VMM breaks Modal GPU memory snapshots (cuda-checkpoint).
         os.environ.setdefault("TORCHINDUCTOR_COMPILE_THREADS", "1")
         if str(self.lightx2v_dir) not in sys.path:
             sys.path.insert(0, str(self.lightx2v_dir))
@@ -276,10 +276,38 @@ class H3ImageRunner:
                     ref_paths.append(str(rp))
                 req_data["image_path"] = ref_paths
 
+            _worker_dir = str(Path(__file__).resolve().parent)
+            if _worker_dir not in sys.path:
+                sys.path.insert(0, _worker_dir)
+            from spectral_tracing_image import (
+                resolve_h3_image_st_options,
+                run_h3_image_with_spectral_tracing,
+            )
+
+            st_opts = resolve_h3_image_st_options(payload=payload, env=dict(os.environ))
+            vram_peak_gb: float | None = None
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.reset_peak_memory_stats()
+            except Exception:
+                pass
+
             t0 = time.perf_counter()
             input_info = self.runner.prepare_request(req_data)
-            self.runner.run_request(input_info)
+            stage_schedule: list[dict[str, Any]] = []
+            if st_opts["enabled"] or bool(payload.get("recordStageSchedule", False)):
+                _, stage_schedule = run_h3_image_with_spectral_tracing(self.runner, input_info, st_opts)
+            else:
+                self.runner.run_request(input_info)
             elapsed_s = round(time.perf_counter() - t0, 3)
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.synchronize()
+                    vram_peak_gb = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+            except Exception:
+                vram_peak_gb = None
 
             img_bytes = out_jpg.read_bytes()
             return {
@@ -290,6 +318,11 @@ class H3ImageRunner:
                 "width": hw[1],
                 "seed": seed,
                 "elapsed_s": elapsed_s,
+                "vramPeakGb": vram_peak_gb,
+                "spectralTracingEnabled": bool(st_opts["enabled"]),
+                "spectralTracingMode": str(st_opts["mode"]),
+                "spectralTracingExpansion": str(st_opts["expansionMode"]),
+                "stageSchedule": stage_schedule,
                 "image_jpeg_b64": base64.b64encode(img_bytes).decode("ascii"),
             }
 

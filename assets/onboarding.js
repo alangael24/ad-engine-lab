@@ -1,14 +1,16 @@
 import {giftCheckoutReturn} from './gift-checkout-model.js';
 import { getAuthClient, getAuthProviders, apiRequest, requestAccess, requestGoogleAccess, accountDestination } from './auth-client.js';
+import { startDirectCheckout } from './direct-checkout.js';
 const $ = selector => document.querySelector(selector);
 const isPlans = document.body.dataset.onboarding === 'plans';
 const params = new URLSearchParams(location.search);
 const login = params.get('mode') === 'login';
 const next = ['editor','planes','estudio','ads-sales-v1','creator-v1','regalos','gift-orders','gift-admin','gift-checkout'].includes(params.get('next')) ? params.get('next') : 'tool';
-const VALID_PLANS = ['prueba_299', 'pack3_599', 'pack3_voice_648', 'growth_990', 'agencia_2490'];
+const VALID_PLANS = ['pack2_200', 'pack6_549', 'bundle15_1000', 'bundle14_1000', 'prueba_299', 'pack3_599', 'pack3_voice_648', 'growth_990', 'agencia_2490'];
 const rawPlan = params.get('plan');
 const selectedPlan = VALID_PLANS.includes(rawPlan) ? rawPlan : (VALID_PLANS.includes(sessionStorage.getItem('creative-rush-selected-plan')) ? sessionStorage.getItem('creative-rush-selected-plan') : '');
 if (VALID_PLANS.includes(rawPlan)) sessionStorage.setItem('creative-rush-selected-plan', rawPlan);
+if(next==='planes')sessionStorage.setItem('creative-rush-return','planes');
 if(next==='estudio')sessionStorage.setItem('creative-rush-return','estudio');
 if(next==='editor')sessionStorage.setItem('creative-rush-return','editor');
 if(next==='ads-sales-v1')sessionStorage.setItem('creative-rush-return','ads-sales-v1');
@@ -17,12 +19,39 @@ if(next==='gift-checkout')sessionStorage.setItem('creative-rush-return','gift-ch
 if(next==='gift-admin')sessionStorage.setItem('creative-rush-return','gift-admin');
 if(next==='gift-orders')sessionStorage.setItem('creative-rush-return','gift-orders');
 if(next==='regalos')sessionStorage.setItem('creative-rush-return','regalos');
-let client, ready = false, routing = false, waiting = false, googleEnabled = false, googlePending = false;
+let client, ready = false, routing = false, waiting = false, googleEnabled = false, googlePending = false, currentAccessToken = '';
 function message(text, tone = 'neutral') { $('#on-message').textContent = text; $('#on-message').dataset.tone = tone; }
+function highlightSelectedPlan() {
+  if (!isPlans || !selectedPlan) return;
+  const targetBtn = document.querySelector(`[data-plan="${selectedPlan}"]`) || (selectedPlan === 'pack3_voice_648' ? $('#pack3-cta') : null);
+  if (selectedPlan === 'pack3_voice_648' && $('#pack3-voice-addon')) {
+    $('#pack3-voice-addon').checked = true;
+    $('#pack3-voice-addon').dispatchEvent(new Event('change'));
+  }
+  if (targetBtn) {
+    const card = targetBtn.closest('.plan-card');
+    if (card) {
+      card.classList.add('plan-selected');
+      const banner = $('#selected-plan-banner');
+      const heading = card.querySelector('h2')?.textContent?.trim();
+      if (banner && heading) {
+        banner.textContent = `Plan preseleccionado: ${heading} — haz clic para continuar al pago seguro con Mercado Pago`;
+        banner.hidden = false;
+      }
+    }
+  }
+}
 async function routeSession(session) {
   if (routing) return;
+  currentAccessToken = session?.access_token || '';
   if (!session) {
-    if (isPlans) location.replace('/cuenta/?next=planes');
+    if (isPlans) {
+      document.querySelectorAll('[data-plan]').forEach(button=>{button.disabled=false;button.textContent=button.dataset.label;});
+      highlightSelectedPlan();
+      $('#signout').hidden = true;
+      $('#open-studio').hidden = true;
+      message(params.get('pago') === 'cancelado' ? 'El pago se canceló antes de completarse. Puedes volver a intentarlo cuando gustes; no se realizó ningún cobro.' : '');
+    }
     return;
   }
   routing = true;
@@ -46,34 +75,21 @@ async function routeSession(session) {
       location.replace(dest);
       return;
     }
-    $('#account-email').textContent = account.email;
+    $('#account-email').textContent = `Sesión activa: ${account.email}`;
     document.querySelectorAll('[data-plan]').forEach(button=>{button.disabled=false;button.textContent=button.dataset.label;});
-    if (selectedPlan) {
-      const targetBtn = document.querySelector(`[data-plan="${selectedPlan}"]`) || (selectedPlan === 'pack3_voice_648' ? $('#pack3-cta') : null);
-      if (selectedPlan === 'pack3_voice_648' && $('#pack3-voice-addon')) {
-        $('#pack3-voice-addon').checked = true;
-        $('#pack3-voice-addon').dispatchEvent(new Event('change'));
-      }
-      if (targetBtn) {
-        const card = targetBtn.closest('.plan-card');
-        if (card) {
-          card.classList.add('plan-selected');
-          const banner = $('#selected-plan-banner');
-          const heading = card.querySelector('h2')?.textContent?.trim();
-          if (banner && heading) {
-            banner.textContent = `Plan preseleccionado: ${heading} — haz clic para continuar a Stripe`;
-            banner.hidden = false;
-          }
-        }
-      }
-    }
+    highlightSelectedPlan();
     $('#seconds-balance').textContent=account.seconds?.enabled?`${account.seconds.available} s disponibles · ${account.seconds.reserved} s en producción`:'';
     $('#signout').hidden = false;
     $('#open-studio').hidden = !account.hasPack; $('#open-studio').href=accountDestination(account);
-    message('');
+    message(params.get('pago') === 'cancelado' ? 'El pago se canceló antes de completarse. Puedes volver a intentarlo cuando gustes; no se realizó ningún cobro.' : '');
   } catch (error) {
-    if (error.code === 'UNAUTHORIZED') location.replace('/cuenta/?next=planes');
-    else message('No pudimos comprobar tu cuenta. Recarga para intentarlo de nuevo. No se realizó ningún cobro.', 'error');
+    currentAccessToken = '';
+    if (isPlans) {
+      document.querySelectorAll('[data-plan]').forEach(button=>{button.disabled=false;button.textContent=button.dataset.label;});
+      highlightSelectedPlan();
+    } else if (error.code !== 'UNAUTHORIZED') {
+      message('No pudimos comprobar tu cuenta. Recarga para intentarlo de nuevo. No se realizó ningún cobro.', 'error');
+    }
   } finally { routing = false; }
 }
 
@@ -169,22 +185,38 @@ if (!isPlans) {
     });
   }
   document.querySelectorAll('[data-plan]').forEach(button=>button.addEventListener('click', async () => {
-    if (waiting || !ready) return; waiting = true; document.querySelectorAll('[data-plan]').forEach(b=>b.disabled=true);
-    button.textContent = 'Abriendo pago seguro…'; message('');
+    if (waiting) return; waiting = true; document.querySelectorAll('[data-plan]').forEach(b=>b.disabled=true);
+    button.textContent = 'Abriendo Mercado Pago…'; message('');
     try {
-      const payment = await apiRequest('/api/checkout', { method: 'POST', body: { plan: button.dataset.plan } });
-      const url = new URL(payment.url);
-      if (url.origin !== 'https://buy.stripe.com') throw new Error('No pudimos abrir el pago seguro.');
-      // Only a real checkout intent is counted, not signup or viewing plans.
-      if (!['localhost','127.0.0.1','[::1]'].includes(location.hostname)) {
-        try { window.fbq?.('track', 'InitiateCheckout', { content_name: payment.name, currency: payment.currency, value: payment.amount }); } catch { /* analytics must not block checkout */ }
-      }
-      location.assign(url.href);
+      await startDirectCheckout(button.dataset.plan, { accessToken: currentAccessToken });
     } catch (error) {
-      if (error.code === 'UNAUTHORIZED') { location.replace('/cuenta/?next=planes'); return; }
       message(error.message, 'error'); waiting = false; document.querySelectorAll('[data-plan]').forEach(b=>{b.disabled=false;b.textContent=b.dataset.label;});
     }
   }));
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    waiting = false;
+    document.querySelectorAll('[data-plan]').forEach(b=>{b.disabled=false;b.textContent=b.dataset.label;});
+  });
+  highlightSelectedPlan();
+  if (params.get('pago') === 'cancelado') {
+    message('El pago se canceló antes de completarse. Puedes volver a intentarlo cuando gustes; no se realizó ningún cobro.');
+  }
+  const timerNodes = [...document.querySelectorAll('[data-midnight-timer]')];
+  if (timerNodes.length) {
+    const tick = () => {
+      const now = new Date();
+      const end = new Date(now);
+      end.setHours(23, 59, 59, 999);
+      const sec = Math.max(0, Math.floor((end.getTime() - now.getTime()) / 1000));
+      const formatted = [Math.floor(sec / 3600), Math.floor((sec % 3600) / 60), sec % 60]
+        .map((n) => String(n).padStart(2, '0'))
+        .join(':');
+      timerNodes.forEach((el) => { el.textContent = formatted; });
+    };
+    tick();
+    window.setInterval(tick, 1000);
+  }
 }
 
 async function boot() {
@@ -209,8 +241,9 @@ async function boot() {
     client.auth.onAuthStateChange((_event, session) => setTimeout(() => routeSession(session), 0));
   } catch (error) {
     if (error.code === 'AUTH_CALLBACK_ERROR') { location.replace('/cuenta/?auth_error=retry'); return; }
-    message('No pudimos conectar con el registro. Recarga la página para intentarlo de nuevo; no se ha realizado ningún cobro.', 'error');
-    if (isPlans) $('#account-email').textContent = 'Cuenta pendiente de verificar';
+    if (!isPlans) {
+      message('No pudimos conectar con el registro. Recarga la página para intentarlo de nuevo; no se ha realizado ningún cobro.', 'error');
+    }
   }
 }
 boot();

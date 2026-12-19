@@ -1,4 +1,5 @@
 import {completePersonalization,savePersonalization} from './gift-personalization.js';
+import {maybeAutoDispatchGiftPreview} from './gift-pipeline.js';
 import {whatsappPhone} from '../assets/gift-whatsapp-model.js';
 import {isGiftAdmin} from './gift-admin.js';
 import {json} from './backend.js';
@@ -23,7 +24,9 @@ export async function postGiftOrder(context){try{
  const b=await readJson(context.request,12000);
  const {db,user,guest}=context.request.headers.has('x-gift-access')?await guestOrderContext(context,b.id):await authContext(context);
  if(b.action==='personalize_save'||b.action==='personalize_submit'){
-  const o=b.action==='personalize_save'?await savePersonalization(db,user.id,b):await completePersonalization(db,user.id,b);return json({order:publicOrder(o)});
+  const o=b.action==='personalize_save'?await savePersonalization(db,user.id,b):await completePersonalization(db,user.id,b);
+  if(b.action==='personalize_submit')maybeAutoDispatchGiftPreview(context,o);
+  return json({order:publicOrder(o)});
  }
  if(b.action==='whatsapp'){
   if(!UUID.test(b.id||''))throw Error('GIFT_INVALID');
@@ -33,5 +36,7 @@ export async function postGiftOrder(context){try{
  if(guest&&!['approve','changes'].includes(b.action))throw Error('GIFT_INVALID');
  if(!UUID.test(b.id||'')||!['submit','approve','changes','package'].includes(b.action)||(b.action!=='submit'&&(!Number.isInteger(b.expected)||b.expected<1))||typeof(b.note??'')!=='string')throw Error('GIFT_INVALID');
  if(b.action==='package'){if(![60,120].includes(b.seconds))throw Error('GIFT_INVALID');const o=await rpc(db,'gift_order_package',{p_user:user.id,p_id:b.id,p_expected:b.expected,p_seconds:b.seconds});return json({order:publicOrder(o)});}
- const o=await rpc(db,'gift_order_customer',{p_user:user.id,p_id:b.id,p_action:b.action,p_expected:b.expected??null,p_note:b.note??''});return json({order:publicOrder(o)});
+ const o=await rpc(db,'gift_order_customer',{p_user:user.id,p_id:b.id,p_action:b.action,p_expected:b.expected??null,p_note:b.note??''});
+ if(b.action==='submit'||b.action==='changes')maybeAutoDispatchGiftPreview(context,o);
+ return json({order:publicOrder(o)});
 }catch(e){return error(e);}}

@@ -1,8 +1,8 @@
 // Prices and entitlements are server-owned; checkout input selects a code only.
 export const VIDEO_PACKAGES = Object.freeze({
-  gift_60: Object.freeze({code:'gift_60', name:'CreativeRush Regalos — Película de 1 minuto', amount:299, currency:'MXN', videoSeconds:60, destination:'/regalos/',
+  gift_60: Object.freeze({code:'gift_60', name:'CreativeRush Regalos — Película de 1 minuto', amount:200, currency:'MXN', videoSeconds:60, destination:'/regalos/',
     paymentLinkId:'plink_1UIDtvEudyi7fxH7tUG0mR4G', url:'https://buy.stripe.com/bJebJ1bZt5P55C8apybwk07'}),
-  gift_120: Object.freeze({code:'gift_120', name:'CreativeRush Regalos — Película de 2 minutos', amount:499, currency:'MXN', videoSeconds:120, destination:'/regalos/',
+  gift_120: Object.freeze({code:'gift_120', name:'CreativeRush Regalos — Película de 2 minutos', amount:300, currency:'MXN', videoSeconds:120, destination:'/regalos/',
     paymentLinkId:'plink_1UIDrMEudyi7fxH7Mh4ECV5Y', url:'https://buy.stripe.com/cNi14n1kP0uLe8E2X6bwk06'}),
   minute_1: Object.freeze({code:'minute_1', name:'CreativeRush — 1 anuncio completo', amount:500, currency:'MXN', videoSeconds:60,
     paymentLinkId:'plink_1UGV1iEudyi7fxH7ivDoeENH', url:'https://buy.stripe.com/00wfZhgfJ2CT7Kg69ibwk03'}),
@@ -21,6 +21,16 @@ export const VIDEO_PACKAGES = Object.freeze({
     paymentLinkId:'plink_1UjkLUEudyi7fxH7y9VNxCKA', priceId:'price_1UjkKtEudyi7fxH7uogXgdG2', envUrlKey:'STRIPE_LINK_GROWTH_990', url:'https://buy.stripe.com/dRm00jaVpcdt1lS8hqbwk0b'}),
   agencia_2490: Object.freeze({code:'agencia_2490', name:'CreativeRush Agencia — 30 anuncios/mes + 10 voces clonadas', amount:2490, currency:'MXN', videoSeconds:1800, billing:'monthly', voiceClonesIncluded:10,
     paymentLinkId:'plink_1UjkMmEudyi7fxH7Qma15c63', priceId:'price_1UjkMIEudyi7fxH7E1u2CS2g', envUrlKey:'STRIPE_LINK_AGENCIA_2490', url:'https://buy.stripe.com/bJe5kD2oT1yPggMcxGbwk0c'}),
+  // Active 3-tier Mercado Pago one-time MXN ladder (2026-12): 2x$200 / 6x$549 / 15x$1,000 (+3 free voice clones on all tiers)
+  pack2_200: Object.freeze({code:'pack2_200', name:'CreativeRush Bienvenida 2×1 — 2 anuncios de 1 min', amount:200, currency:'MXN', videoSeconds:120, billing:'one_time', voiceClonesIncluded:3,
+    envUrlKey:'STRIPE_LINK_PACK2_200', url:'https://buy.stripe.com/28EcN51kP3GX9Soapybwk08'}),
+  pack6_549: Object.freeze({code:'pack6_549', name:'CreativeRush Pack 6 — 6 anuncios de 1 min', amount:549, currency:'MXN', videoSeconds:360, billing:'one_time', voiceClonesIncluded:3,
+    envUrlKey:'STRIPE_LINK_PACK6_549', url:'https://buy.stripe.com/4gM6oHgfJ1yPe8E7dmbwk09'}),
+  bundle15_1000: Object.freeze({code:'bundle15_1000', name:'CreativeRush Bundle Pro 15 — 15 anuncios de 1 min', amount:1000, currency:'MXN', videoSeconds:900, billing:'one_time', voiceClonesIncluded:3,
+    envUrlKey:'STRIPE_LINK_BUNDLE15_1000', url:'https://buy.stripe.com/dRm00jaVpcdt1lS8hqbwk0b'}),
+  // Legacy alias kept active so cached tabs / links credit the upgraded 900s (15 ads) cleanly
+  bundle14_1000: Object.freeze({code:'bundle14_1000', name:'CreativeRush Bundle Pro 15 — 15 anuncios de 1 min', amount:1000, currency:'MXN', videoSeconds:900, billing:'one_time', voiceClonesIncluded:3,
+    envUrlKey:'STRIPE_LINK_BUNDLE14_1000', url:'https://buy.stripe.com/dRm00jaVpcdt1lS8hqbwk0b'}),
 });
 
 export const SUBSCRIPTION_PLAN_BY_PRICE_ID = Object.freeze(

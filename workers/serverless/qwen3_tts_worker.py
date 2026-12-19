@@ -20,7 +20,7 @@ from typing import Any, Dict, Optional
 DEFAULT_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 FAST_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
 
-# Curated CreativeRush LATAM Voice Library (reference 10-14s clean WAVs stored in /models/voices/latam/)
+# Curated CreativeRush LATAM Voice Library (17 audited studio reference WAVs in /models/voices/latam/)
 LATAM_VOICE_LIBRARY: Dict[str, Dict[str, str]] = {
     "latam_ugc_chica_mx": {
         "label": "Sofía — UGC Comercial Natural (MX)",
@@ -30,18 +30,81 @@ LATAM_VOICE_LIBRARY: Dict[str, Dict[str, str]] = {
         "ref_text": "Si estabas pensando en comprar el disco menstrual de Bea, ahora es el mejor momento. Este es el nuevo kit de Bea All in One. Literal tiene todo lo que necesitas para un periodo sin fugas y super cómodo estés donde estés.",
     },
     "latam_vendedor_dr_mx": {
-        "label": "Dra. Valeria — Respuesta Directa Energética (MX)",
+        "label": "Mateo — Respuesta Directa Energética (MX)",
         "accent": "es-MX",
-        "tone": "Directa, segura, gancho comercial claro",
+        "tone": "Directa, segura, gancho comercial ágil de alto impacto",
         "ref_file": "latam_vendedor_dr_mx.wav",
-        "ref_text": "Soy ginecóloga y siempre me llegan decenas de preguntas sobre el disco menstrual. Y sí, vale la pena completamente. Es una alternativa mucho más suave, cómoda y fácil de usar.",
+        "ref_text": "En la misma cuadra viven dos latinos. Mismo trabajo, mismo sueldo.",
     },
     "latam_narrador_pixar": {
-        "label": "Valeria — Narradora Storytelling / 3D",
-        "accent": "es-419",
-        "tone": "Íntima, emotiva, ritmo de historia",
+        "label": "Diego — Narrador Storytelling / 3D (MX)",
+        "accent": "es-MX",
+        "tone": "Expresivo, carismático, ritmo dinámico de historia comercial",
         "ref_file": "latam_narrador_pixar.wav",
-        "ref_text": "Les voy a confesar algo. Antes mis días de menstruación me resultaban insoportables. Sentía que solo estaba limpia y cómoda justo después de bañarme, y luego volvía esa sensación de incomodidad.",
+        "ref_text": "Así es como los ricos se hacen más ricos, usando la deuda a su favor.",
+    },
+    "latam_misterio_narrador_mx": {
+        "label": "León — Narrador Misterio / Storytelling (MX)",
+        "accent": "es-MX",
+        "tone": "Envolvente, intrigante, mexicana natural, ideal para hooks de curiosidad y 3D",
+        "ref_file": "latam_misterio_narrador_mx.wav",
+        "ref_text": "El seis de diciembre, un jugador encontró en GTA seis una casa con un signo de interrogación gigante hecho de arbustos en el jardín. Junto a la casa, una guitarra apunta a un poste.",
+    },
+    "latam_narrador_viral_mx": {
+        "label": "Andrés — Narrador Viral / Shorts & 3D (LATAM)",
+        "accent": "es-419",
+        "tone": "Ágil, envolvente, ritmo viral de curiosidades y storytelling",
+        "ref_file": "latam_narrador_viral_mx.wav",
+        "ref_text": "Ojo. Un país se hunde cuando el agua tapa su montaña más alta. El primero en caer es Uruguay, con apenas quinientos catorce metros. Paraguay aguanta hasta los ochocientos cuarenta y dos.",
+    },
+    "latam_documental_profundo": {
+        "label": "Gabriel — Documental Profundo / Autoridad & Lujo (LATAM)",
+        "accent": "es-419",
+        "tone": "Profunda, cálida, hipnótica, calidad de locución documental",
+        "ref_file": "latam_documental_profundo.wav",
+        "ref_text": "Existe una palabra poco conocida para describir justamente eso: solivagante. Solivagante se refiere a alguien que vaga o camina solo sin un rumbo determinado.",
+    },
+    "latam_coach_fitness_mx": {
+        "label": "Sebastián — Coach Fitness / Intenso (MX)",
+        "accent": "es-MX",
+        "tone": "Grave, firme, motivadora, energía de entrenador",
+        "ref_file": "latam_coach_fitness_mx.wav",
+        "ref_text": "Escúchame bien: si entrenas duro toda la semana y sigues sin bajar esa grasa, el problema no eres tú, es lo que estás tomando antes de entrenar.",
+    },
+    "latam_doctor_autoridad_mx": {
+        "label": "Dr. Alejandro — Médico / Nutriólogo Clínico (MX)",
+        "accent": "es-MX",
+        "tone": "Seria, cálida, clínica y muy confiable",
+        "ref_file": "latam_doctor_autoridad_mx.wav",
+        "ref_text": "En consulta veo todos los días el mismo error: personas que toman cápsulas sin revisar si su cuerpo realmente puede absorber los ingredientes activos.",
+    },
+    "latam_ugc_chico_mx": {
+        "label": "Emilio — UGC Casual / Compa Real (MX)",
+        "accent": "es-MX",
+        "tone": "Relajada, natural, cero locutor, estilo compa",
+        "ref_file": "latam_ugc_chico_mx.wav",
+        "ref_text": "Güey, te juro que yo era súper escéptico con estas cosas que salen en redes, pero llevo tres semanas usándolo diario y neta vale cada peso.",
+    },
+    "latam_podcast_host_mx": {
+        "label": "Rodrigo — Host de Podcast Viral (MX)",
+        "accent": "es-MX",
+        "tone": "Carismática, ágil, conversacional de micrófono",
+        "ref_file": "latam_podcast_host_mx.wav",
+        "ref_text": "A ver, espera un segundo porque esto que me acabas de decir explica exactamente por qué nadie logra mantener resultados después del primer mes.",
+    },
+    "latam_papa_calido_mx": {
+        "label": "Carlos — Papá Cercano / Emocional (MX)",
+        "accent": "es-MX",
+        "tone": "Cálida, honesta, emotiva y familiar",
+        "ref_file": "latam_papa_calido_mx.wav",
+        "ref_text": "Cuando nació mi hija me prometí que nunca le iba a faltar respaldo, aunque yo no estuviera. Hoy que cumple dieciocho, por fin le entregué este sobre.",
+    },
+    "latam_esceptico_review_mx": {
+        "label": "Bruno — Insider Bodega / Reseña Cruda (MX)",
+        "accent": "es-MX",
+        "tone": "Directa, cruda, honesta, estilo confesión",
+        "ref_file": "latam_esceptico_review_mx.wav",
+        "ref_text": "Empaco cientos de estos pedidos todos los días y te voy a dar un consejo real: no cometas el error de comprarlo con revendedores.",
     },
     "latam_ugc_juvenil_mx": {
         "label": "Camila — UGC Juvenil Fresca (MX)",
@@ -64,27 +127,41 @@ LATAM_VOICE_LIBRARY: Dict[str, Dict[str, str]] = {
         "ref_file": "latam_especialista_mx.wav",
         "ref_text": "Si no conoces el disco menstrual, estas son tres razones para probarlo. Número uno: adiós irritación, salpullidos y comezón. El disco recolecta tu periodo desde adentro, así que ya no va a ser necesario tener toallas que parecen pañal. Número dos: se vacía solo al ir al baño.",
     },
+    "latam_mama_real_mx": {
+        "label": "Mariana — Mamá Real / Hogar & Mascotas (MX)",
+        "accent": "es-MX",
+        "tone": "Cálida, empática, honesta y muy confiable",
+        "ref_file": "latam_mama_real_mx.wav",
+        "ref_text": "Mi perrito se lamía las patitas toda la noche y nada le quitaba la comezón, hasta que descubrí que el problema venía de su pancita.",
+    },
+    "latam_asesora_ejecutiva_mx": {
+        "label": "Patricia — Asesora Ejecutiva / B2B & IUL (MX)",
+        "accent": "es-MX",
+        "tone": "Ejecutiva, segura, clara y profesional",
+        "ref_file": "latam_asesora_ejecutiva_mx.wav",
+        "ref_text": "Mira esta tabla dos segundos: con la misma aportación mensual puedes proteger a tu familia hoy y construir un fondo libre de impuestos.",
+    },
     # Legacy aliases mapped to verified clean WAVs so existing references never fail
     "latam_doctor_serio": {
-        "label": "Dra. Elena — Especialista con Autoridad (Neutro)",
-        "accent": "es-419",
+        "label": "Dr. Alejandro — Médico / Nutriólogo Clínico (MX)",
+        "accent": "es-MX",
         "tone": "Seria, confiable, clara y pausada",
-        "ref_file": "latam_especialista_mx.wav",
-        "ref_text": "Si no conoces el disco menstrual, estas son tres razones para probarlo. Número uno: adiós irritación, salpullidos y comezón. El disco recolecta tu periodo desde adentro, así que ya no va a ser necesario tener toallas que parecen pañal. Número dos: se vacía solo al ir al baño.",
+        "ref_file": "latam_doctor_autoridad_mx.wav",
+        "ref_text": "En consulta veo todos los días el mismo error: personas que toman cápsulas sin revisar si su cuerpo realmente puede absorber los ingredientes activos.",
     },
     "latam_fitness_grave": {
-        "label": "Daniela — Comercial Energética (MX)",
+        "label": "Sebastián — Coach Fitness / Intenso (MX)",
         "accent": "es-MX",
-        "tone": "Firme, segura, energía comercial",
-        "ref_file": "latam_explicadora_pro.wav",
-        "ref_text": "El disco Loop se ha convertido en el más vendido y con justa razón. Es tan suave y flexible que se dobla más chiquito que un tampón, no se siente nada y es súper fácil de insertar, pero también es suficientemente firme como para recolectar todo este flujo, evitar fugas y brindarte protección por hasta doce horas.",
+        "tone": "Grave, firme, energía comercial directa",
+        "ref_file": "latam_coach_fitness_mx.wav",
+        "ref_text": "Escúchame bien: si entrenas duro toda la semana y sigues sin bajar esa grasa, el problema no eres tú, es lo que estás tomando antes de entrenar.",
     },
     "latam_ugc_chico_co": {
-        "label": "Sofía — Creadora UGC Casual (MX)",
+        "label": "Emilio — UGC Casual / Compa Real (MX)",
         "accent": "es-MX",
         "tone": "Relajada, auténtica, conversacional",
-        "ref_file": "latam_ugc_chica_mx.wav",
-        "ref_text": "Si estabas pensando en comprar el disco menstrual de Bea, ahora es el mejor momento. Este es el nuevo kit de Bea All in One. Literal tiene todo lo que necesitas para un periodo sin fugas y super cómodo estés donde estés.",
+        "ref_file": "latam_ugc_chico_mx.wav",
+        "ref_text": "Güey, te juro que yo era súper escéptico con estas cosas que salen en redes, pero llevo tres semanas usándolo diario y neta vale cada peso.",
     },
 }
 
@@ -264,20 +341,45 @@ class Qwen3TTSRunner:
                 )
             all_wavs.extend(wavs)
 
+        def _encode_wav_with_speed(samples, sample_rate: int, speed_factor: float) -> tuple[bytes, float]:
+            buf = io.BytesIO()
+            sf.write(buf, samples, sample_rate, format="WAV", subtype="PCM_16")
+            raw_wav = buf.getvalue()
+            raw_dur = round(len(samples) / float(sample_rate), 3)
+            if abs(speed_factor - 1.0) < 0.02:
+                return raw_wav, raw_dur
+            try:
+                import subprocess
+                proc = subprocess.run(
+                    [
+                        "ffmpeg", "-v", "error", "-f", "wav", "-i", "pipe:0",
+                        "-af", f"atempo={speed_factor:.4f}",
+                        "-ar", str(int(sample_rate)), "-ac", "1", "-c:a", "pcm_s16le",
+                        "-f", "wav", "pipe:1",
+                    ],
+                    input=raw_wav,
+                    capture_output=True,
+                    check=True,
+                )
+                out_wav = proc.stdout
+                out_samples, out_sr = sf.read(io.BytesIO(out_wav), dtype="float32")
+                return out_wav, round(len(out_samples) / float(out_sr), 3)
+            except Exception:
+                return raw_wav, raw_dur
+
         elapsed_s = round(time.perf_counter() - t0, 3)
+        speed_val = float(req.get("speed") or 1.0)
 
         if req["is_batch"]:
             clips = []
             total_audio_s = 0.0
             for idx, w in enumerate(all_wavs):
-                buf = io.BytesIO()
-                sf.write(buf, w, sr, format="WAV", subtype="PCM_16")
-                dur_s = round(len(w) / float(sr), 3)
+                wav_b, dur_s = _encode_wav_with_speed(w, sr, speed_val)
                 total_audio_s += dur_s
                 clips.append({
                     "index": idx,
                     "duration_s": dur_s,
-                    "audio_wav_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                    "audio_wav_b64": base64.b64encode(wav_b).decode("ascii"),
                 })
             return {
                 "ok": True,
@@ -288,15 +390,13 @@ class Qwen3TTSRunner:
                 "count": len(clips),
                 "voice_id": req["voice_id"] if req["mode"] == "library" else "custom_clone",
                 "sample_rate": int(sr),
+                "speed": speed_val,
                 "total_audio_s": round(total_audio_s, 3),
                 "elapsed_s": elapsed_s,
                 "clips": clips,
             }
 
-        buf = io.BytesIO()
-        sf.write(buf, all_wavs[0], sr, format="WAV", subtype="PCM_16")
-        wav_bytes = buf.getvalue()
-        duration_s = round(len(all_wavs[0]) / float(sr), 3)
+        wav_bytes, duration_s = _encode_wav_with_speed(all_wavs[0], sr, speed_val)
 
         return {
             "ok": True,
@@ -306,6 +406,7 @@ class Qwen3TTSRunner:
             "batched": False,
             "voice_id": req["voice_id"] if req["mode"] == "library" else "custom_clone",
             "sample_rate": int(sr),
+            "speed": speed_val,
             "duration_s": duration_s,
             "elapsed_s": elapsed_s,
             "audio_wav_b64": base64.b64encode(wav_bytes).decode("ascii"),

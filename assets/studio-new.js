@@ -233,7 +233,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       if (pacingEl) {
         const estCuts = refAttachment.durationSec ? Math.max(3, Math.round(refAttachment.durationSec / 2.6)) : null;
         pacingEl.textContent = estCuts
-          ? `${durTxt} detectados (~${estCuts} cortes). FFmpeg extraerá timestamps y WPM exactos.`
+          ? `${durTxt} detectados (~${estCuts} cortes). Analizaremos ritmo y tiempos exactos.`
           : 'Extracción exacta de cortes, duración del hook y WPM.';
       }
       if (editingEl) editingEl.textContent = 'Subtítulos, transiciones, color y energía musical replicados.';
@@ -425,7 +425,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
   }
   loadFormatFromQuery();
 
-  // Inline Script Lab + 3 Hook Lab switcher (0 GPU cost before preview)
+  // Inline Script Lab + 3 Hook Lab switcher
   function renderScriptLabPanel() {
     const panel = $('scriptLabPanel');
     if (!panel) return;
@@ -671,7 +671,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
     return data?.asset?.storage_path || null;
   }
 
-  // Go to Step 2 Preview (real auth + real Modal orchestrator)
+  // Go to Step 2 Preview
   $('btnGoPreview').addEventListener('click', async () => {
     const brief = ($('promptInput')?.value || '').trim();
     if (!brief) {
@@ -716,7 +716,7 @@ import { getAuthClient, apiRequest } from './auth-client.js';
       ]);
       $('prep1').classList.add('done');
       $('prep1s').textContent = '✓ Listo';
-      $('prep2s').textContent = 'Enviando a GPU…';
+      $('prep2s').textContent = 'Preparando tus escenas…';
 
       const approvedPresetScenes =
         scriptLabState && Array.isArray(scriptLabState.scenes) && scriptLabState.scenes.length >= 2

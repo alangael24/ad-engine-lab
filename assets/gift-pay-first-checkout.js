@@ -2,7 +2,7 @@ import {guestAvailable,guestRequest,rememberPortal} from './gift-guest-client.js
 import {trackGiftCheckout} from './gift-tracking.js';
 const $=s=>document.querySelector(s),params=new URLSearchParams(location.search),KEY='gift-purchase-first-v1';
 let plan=params.get('package')==='gift_60'?'gift_60':'gift_120',busy=false,enabled=false;
-function paint(){const premium=plan==='gift_120';$('#choose-60').checked=!premium;$('#choose-120').checked=premium;$('#popular').hidden=!premium;$('#package-title').textContent=premium?'Nuestra historia':'Un recuerdo especial';$('#package-description').textContent=premium?'Varios recuerdos, unidos en una sola película.':'Un momento inolvidable, convertido en su propia película.';$('#package-price').textContent=premium?'$499':'$299';$('#package-duration').textContent=premium?'2 minutos':'1 minuto';$('#package-delivery').textContent=premium?'Entrega en 1 hora*':'Entrega en 24 horas*';$('#checkout-pay').textContent=premium?'Crear nuestra historia · $499':'Crear mi regalo · $299';}
+function paint(){const premium=plan==='gift_120';$('#choose-60').checked=!premium;$('#choose-120').checked=premium;$('#popular').hidden=!premium;$('#package-title').textContent=premium?'Nuestra historia':'Un recuerdo especial';$('#package-description').textContent=premium?'Varios recuerdos, unidos en una sola película.':'Un momento inolvidable, convertido en su propia película.';$('#package-price').textContent=premium?'$300':'$200';$('#package-duration').textContent=premium?'2 minutos':'1 minuto';$('#package-delivery').textContent=premium?'Entrega en 1 hora*':'Entrega en 24 horas*';$('#checkout-pay').textContent=premium?'Crear nuestra historia · $300':'Crear mi regalo · $200';}
 $('#checkout-account').hidden=true;$('#checkout-guest-info').hidden=false;$('#checkout-story-details').hidden=true;$('#view-order').href='/regalos/';$('#view-order').textContent='← Volver a los paquetes';
 function choose(value){if(busy)return;plan=value;paint();history.replaceState(null,'','?package='+plan);}
 $('#choose-60').onchange=()=>choose('gift_60');$('#choose-120').onchange=()=>choose('gift_120');
@@ -15,7 +15,7 @@ $('#checkout-form').onsubmit=async e=>{e.preventDefault();if(busy||!enabled)retu
   await guestRequest('/api/gift-guest?create=1',{method:'POST',body:{id:d.id,token:d.token,fields:{flow:'pay_first',package:plan},photos:[]}});
   const r=await guestRequest('/api/gift-guest?draft='+d.id+'&checkout=1',{method:'POST',token:d.token,body:{plan}});rememberPortal(r.portal);
   if(r.paid){sessionStorage.removeItem(KEY);location.assign(r.portal);return;}
-  const url=new URL(r.url);if(url.protocol!=='https:'||url.hostname!=='buy.stripe.com')throw Error('No pudimos abrir el pago seguro.');
+  const url=new URL(r.url);if(url.protocol!=='https:'||!['buy.stripe.com','www.mercadopago.com.mx','www.mercadopago.com'].includes(url.hostname))throw Error('No pudimos abrir el pago seguro.');
   trackGiftCheckout(plan,url.href);location.assign(url.href);
  }catch(e){$('#checkout-status').textContent=e.message||'No pudimos abrir Stripe. Inténtalo de nuevo.';busy=false;$('#checkout-pay').disabled=false;$('#checkout-options').disabled=false;}
 };

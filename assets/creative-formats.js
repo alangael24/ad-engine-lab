@@ -1,5 +1,5 @@
 import {isCreatorProduct} from './product-profiles.js';
-// Product-facing recipes adapted from skeleton-ads, zack-d-films and claymation-animation.
+// Product-facing creative format recipes.
 export const FORMATS={auto:{name:'Automático',description:'Empieza con tu idea y la referencia.'},skeleton:{name:'Esqueleto',description:'Una historia que escala con el mismo personaje.'},explainer:{name:'Explicación visual',description:'Acercamientos y transiciones que muestran cómo funciona.'}};
 export const LOOKS={auto:{name:'Automático'},'3d':{name:'Animación 3D'},clay:{name:'Plastilina'}};
 export function creativeSettings(value={}){if(!value||typeof value!=='object'||Array.isArray(value))throw Error('STUDIO_INVALID');const format=value.format??'auto',look=value.look??'auto';if(!Object.hasOwn(FORMATS,format)||!Object.hasOwn(LOOKS,look))throw Error('STUDIO_INVALID');return {format,look};}

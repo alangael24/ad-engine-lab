@@ -69,7 +69,8 @@ import { renderQrSvg } from './qr-svg.js';
 
   function takeImage(take) {
     const first = state.scenes[take.sceneIndices[0]];
-    return first.useAlt ? first.altImage : first.image;
+    if (first.useAlt) return first.altImage || first.altImg || first.image || first.img || '';
+    return first.image || first.img || '';
   }
 
   function takeText(take) {
@@ -303,15 +304,54 @@ import { renderQrSvg } from './qr-svg.js';
     if (!$('regenBox').hidden) $('regenInput').focus();
   });
 
-  $('btnDoRegen').addEventListener('click', () => {
+  $('btnDoRegen').addEventListener('click', async () => {
     const takes = buildTakes();
     const take = takes[selectedGroupIdx];
     if (!take) return;
     const lead = state.scenes[take.sceneIndices[0]];
     if (lead.regenCount >= MAX_FREE_REGENS) return;
-    $('btnDoRegen').disabled = true;
-    $('btnDoRegen').textContent = 'Cambiando…';
     const instruction = $('regenInput').value.trim();
+    $('btnDoRegen').disabled = true;
+    $('btnDoRegen').textContent = liveProjectId ? 'Editando foto (~6s)…' : 'Cambiando…';
+
+    if (liveProjectId && instruction) {
+      const prevUrl = lead.image || lead.img || '';
+      const prevVer = Number(lead.editVersion || 0);
+      try {
+        await apiPostPreview({ action: 'regen_still', sceneId: lead.id, instruction });
+        let updatedScene = null;
+        for (let attempt = 0; attempt < 30; attempt++) {
+          await new Promise((r) => setTimeout(r, 1500));
+          const fresh = await apiRequest(`/api/studio-preview?project=${encodeURIComponent(liveProjectId)}`);
+          const sc = (fresh?.preview?.scenes || []).find((x) => x.id === lead.id);
+          if (sc && !sc.editing && (Number(sc.editVersion || 0) > prevVer || (sc.imageUrl && sc.imageUrl !== prevUrl))) {
+            updatedScene = sc;
+            break;
+          }
+        }
+        if (updatedScene?.imageUrl) {
+          lead.image = updatedScene.imageUrl;
+          lead.img = updatedScene.imageUrl;
+          lead.altImage = updatedScene.imageUrl;
+          lead.altImg = updatedScene.imageUrl;
+          lead.editVersion = Number(updatedScene.editVersion || prevVer + 1);
+          lead.regenCount = Number(updatedScene.regenCount || lead.regenCount + 1);
+          showToast(`Foto de Toma ${selectedGroupIdx + 1} actualizada (${Math.max(0, MAX_FREE_REGENS - lead.regenCount)} cambios gratis restantes).`);
+        } else {
+          lead.regenCount += 1;
+          showToast('Edición enviada — actualiza en unos segundos si aún está procesando.');
+        }
+      } catch (err) {
+        showToast(err?.message || 'No pudimos editar la foto; intenta de nuevo.');
+      } finally {
+        $('btnDoRegen').disabled = false;
+        $('btnDoRegen').textContent = 'Aplicar cambio gratis';
+        $('regenInput').value = '';
+        renderTimeline();
+      }
+      return;
+    }
+
     apiPostPreview({ action: 'regen_still', sceneId: lead.id, instruction });
     setTimeout(() => {
       lead.regenCount += 1;
@@ -380,13 +420,13 @@ import { renderQrSvg } from './qr-svg.js';
     setPlayingUI(false);
 
     const takes = buildTakes();
-    const gpuList = $('gpuList');
-    gpuList.innerHTML = takes
+    const renderList = $('renderList');
+    renderList.innerHTML = takes
       .map(
         (tk, i) => `
-      <div class="st-gpu-row" id="gpuRow-${i}">
+      <div class="st-render-row" id="renderRow-${i}">
         <span><strong>Toma ${i + 1}</strong> · ${tk.duration.toFixed(1)} s ${tk.sceneIndices.length > 1 ? '(sin corte)' : ''}</span>
-        <span id="gpuStat-${i}">En cola GPU…</span>
+        <span id="renderStat-${i}">Preparando escena…</span>
       </div>`
       )
       .join('');
@@ -415,8 +455,8 @@ import { renderQrSvg } from './qr-svg.js';
     takes.forEach((tk, i) => {
       const delay = tk.sceneIndices.length > 1 ? 1400 : 500 + (i % 4) * 320;
       setTimeout(() => {
-        const row = $(`gpuRow-${i}`);
-        const stat = $(`gpuStat-${i}`);
+        const row = $(`renderRow-${i}`);
+        const stat = $(`renderStat-${i}`);
         if (row && stat) {
           row.classList.add('done');
           stat.textContent = '✓ Lista';
@@ -426,17 +466,17 @@ import { renderQrSvg } from './qr-svg.js';
   });
 
   function pollLiveRenderStatus() {
-    const gpuList = $('gpuList');
+    const renderList = $('renderList');
     const timer = setInterval(async () => {
       try {
         const data = await apiRequest(`/api/studio-preview?project=${encodeURIComponent(liveProjectId)}`);
         const prod = data?.production;
         if (!prod) return;
-        const stageLabel = prod.stage === 'clips' ? 'Animando en H200…' : prod.stage === 'render' ? 'Ensamblando MP4…' : 'Procesando…';
-        document.querySelectorAll('[id^="gpuStat-"]').forEach((el) => { el.textContent = prod.status === 'succeeded' ? '✓ Lista' : stageLabel; });
+        const stageLabel = prod.stage === 'clips' ? 'Animando escenas…' : prod.stage === 'render' ? 'Preparando tu video final…' : 'Procesando…';
+        document.querySelectorAll('[id^="renderStat-"]').forEach((el) => { el.textContent = prod.status === 'succeeded' ? '✓ Lista' : stageLabel; });
         if (prod.status === 'succeeded' && data.downloadUrl) {
           clearInterval(timer);
-          document.querySelectorAll('[id^="gpuRow-"]').forEach((el) => el.classList.add('done'));
+          document.querySelectorAll('[id^="renderRow-"]').forEach((el) => el.classList.add('done'));
           const mobileUrl = `${window.location.origin}/ver/?src=${encodeURIComponent(data.downloadUrl)}&title=${encodeURIComponent((state?.title || 'Tu anuncio').slice(0, 56))}`;
           let qrMarkup = '';
           try {
@@ -465,10 +505,10 @@ import { renderQrSvg } from './qr-svg.js';
               </div>`
             : '';
 
-          gpuList.insertAdjacentHTML(
+          renderList.insertAdjacentHTML(
             'beforeend',
             `<div style="margin-top:16px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px">
-              <a class="st-btn st-btn-primary" href="${data.downloadUrl}" download style="display:inline-flex;text-decoration:none">Descargar MP4 principal ↓</a>
+              <a class="st-btn st-btn-primary" href="${data.downloadUrl}" download style="display:inline-flex;text-decoration:none">Descargar video principal ↓</a>
               <button type="button" class="st-btn" id="btnShowPhoneQr" style="display:inline-flex;cursor:pointer">📱 Ver en mi teléfono</button>
             </div>
             ${variantCardsMarkup}
@@ -525,7 +565,7 @@ import { renderQrSvg } from './qr-svg.js';
       if (data?.seconds?.available != null) balanceSeconds = data.seconds.available;
       const pv = data?.preview;
       if (!pv || pv.status === 'preparing' || !Array.isArray(pv.scenes) || !pv.scenes.length) {
-        playerCaption.textContent = 'Generando tu guion, voz LATAM y tomas en GPU (~30 s)…';
+        playerCaption.textContent = 'Generando tu guion, voz y escenas (~30 s)…';
         setTimeout(loadLiveProject, 3500);
         return;
       }
@@ -534,10 +574,14 @@ import { renderQrSvg } from './qr-svg.js';
         id: sc.id || `s${i + 1}`,
         start: Number(sc.start || 0),
         end: Number(sc.end || (Number(sc.start || 0) + Number(sc.duration || 5))),
+        duration: Number(sc.duration || Math.max(2, Number(sc.end || 5) - Number(sc.start || 0))),
         text: sc.text || '',
         transition: i === 0 ? 'cut' : sc.transition === 'continue' ? 'continue' : 'cut',
+        image: sc.imageUrl || '',
+        altImage: sc.imageUrl || '',
         img: sc.imageUrl || '',
         altImg: sc.imageUrl || '',
+        editVersion: Number(sc.editVersion || 0),
         regenCount: Number(sc.regenCount || 0),
         useAlt: false,
       }));

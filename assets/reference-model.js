@@ -1,7 +1,6 @@
 import {isCreatorProduct} from './product-profiles.js';
 // Shared limits and deterministic frame identity. Model output never supplies edit times.
-export const ANALYSIS_VERSION = 'astra-reference-v3';
-export {WORKFLOW_MODEL as FLASH_MODEL} from './model-routing.js';
+export const ANALYSIS_VERSION = 'reference-v3';
 export function referenceError(code='REFERENCE_INVALID'){throw Object.assign(new Error(code),{code});}
 export function sampleFrames(duration){
   if(typeof duration!=='number'||!Number.isFinite(duration)||duration<2||duration>120)referenceError();

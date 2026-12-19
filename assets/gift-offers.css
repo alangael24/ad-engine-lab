@@ -34,6 +34,14 @@ html{scroll-behavior:smooth}
 .popular-label{align-self:flex-start;background:#efe9fb;color:#6943b2;font-size:13px;font-weight:700;border-radius:30px;padding:7px 13px;margin-top:-48px;margin-bottom:15px}
 .delivery-note{font-size:13px;margin-top:24px}
 .offer-process{padding-top:24px}
+.offer-recipients{margin:0 auto 28px;text-align:center}
+.recipient-pill-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:20px auto 0;max-width:780px}
+.recipient-pill{display:inline-flex;align-items:center;gap:6px;padding:12px 18px;border-radius:999px;background:#fff;border:1.5px solid #e3d6de;font-size:15px;font-weight:600;color:#3d2c38;text-decoration:none;transition:border-color .15s,background-color .15s,transform .12s}
+.recipient-pill:hover{border-color:#78445f;background:#faf1f5;transform:translateY(-1px)}
+.offer-guarantee-banner{max-width:660px;margin:28px auto 0;display:flex;align-items:flex-start;gap:14px;background:#f4fbf6;border:1px solid #cde5d5;border-radius:18px;padding:16px 20px}
+.offer-guarantee-banner span{font-size:24px;line-height:1.1}
+.offer-guarantee-banner strong{display:block;font-size:15px;color:#1b5a34}
+.offer-guarantee-banner p{margin:4px 0 0;font-size:14px;line-height:1.5;color:#2f6343}
 .offer-journey{list-style:none;display:flex;justify-content:center;gap:28px;padding:0;margin:24px 0 32px;font-size:14px}
 .offer-journey b{display:inline-grid;place-items:center;border-radius:50%;background:#eee8ff;color:#6b4eb5;width:26px;height:26px;margin-right:5px}
 .offer-faq{max-width:710px;margin:45px auto 0}

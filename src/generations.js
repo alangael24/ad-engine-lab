@@ -81,6 +81,7 @@ export async function ownJob(db, userId, id) {
 }
 export async function generationAvailability(db, env) {
   if (env.GENERATION_ENABLED !== 'true') return false;
+  if (env.MODAL_ORCHESTRATOR_URL || env.MODAL_H3_LIGHTX2V_URL) return true;
   const { data, error } = await db.from('generation_workers').select('id')
     .gt('last_seen_at', new Date(Date.now() - 90000).toISOString()).limit(1);
   // Missing migration is an offline state, never pretend the provider is ready.

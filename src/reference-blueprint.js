@@ -54,6 +54,14 @@ export const VOICE_VISUAL_MODES = Object.freeze([
   'text_and_visual_only',
 ]);
 
+export const CLIP_TYPES = Object.freeze([
+  'character_performance',
+  'dialogue_native_audio',
+  'product_hypermotion',
+  'broll_metaphor',
+  'screen_ui_graphic',
+]);
+
 export const LIGHTING_STYLES = Object.freeze([
   'natural_daylight',
   'warm_home',
@@ -763,6 +771,124 @@ function inferVoiceVisualRelation(analysis, transcriptInfo, editingProfile, visu
   return 'voiceover_broll';
 }
 
+const SCREEN_UI_RE =
+  /pantalla|screen|interfaz|\bui\b|comentario|notificaci[oó]n|gr[aá]fic|estad[ií]stica|pizarr[oó]n|whiteboard|split\s*screen|captura|tabla|end\s*card|precio|descuento\s*en\s*pantalla/i;
+const DIALOGUE_NATIVE_RE =
+  /podcast|micr[oó]fono|shure|entrevista|habla(ndo)?\s+a\s+c[aá]mara|talking\s*head|mon[oó]logo|respondiendo|directo\s+a\s+c[aá]mara|vox\s*pop/i;
+const BROLL_METAPHOR_RE =
+  /met[aá]fora|corte\s+transversal|bio-?cgi|microsc[oó]p|vasos|experimento|anatom[ií]a|mecanismo\s+interno|por\s+dentro|sarro|chorro|textura|espuma|gotas|b-?roll|reloj|laboratorio/i;
+const PRODUCT_HYPERMOTION_RE =
+  /macro|tabletop|packshot|solo\s+producto|empacando|guantes\s+negros|etiqueta|frasco\s+en\s+primer\s+plano|empaque\s+final|garant[ií]a|cierre\s+con\s+oferta|unbox/i;
+
+export function classifyBeatClipType(
+  beat = {},
+  { voiceVisualRelation = 'hybrid_face_and_demo', matchedFormatId = '', styleModule = 'ugc_realista', isLast = false, showProduct = false } = {},
+) {
+  const explicit = cleanText(beat?.clipType || '', 40);
+  if (CLIP_TYPES.includes(explicit)) return explicit;
+
+  const visual = String(beat?.visual || beat?.visualSummary || beat?.goal || '').toLowerCase();
+  const role = String(beat?.role || '').toLowerCase();
+
+  if (
+    SCREEN_UI_RE.test(visual) ||
+    matchedFormatId === 'whiteboard_2d_explainer' ||
+    (matchedFormatId === 'green_screen_reaction' && /noticia|estad[ií]stica|pantalla|art[ií]culo/.test(visual))
+  ) {
+    return 'screen_ui_graphic';
+  }
+
+  if (
+    DIALOGUE_NATIVE_RE.test(visual) ||
+    (matchedFormatId === 'podcast_studio_clip' && !showProduct) ||
+    (voiceVisualRelation === 'talking_head_direct' && !showProduct && !BROLL_METAPHOR_RE.test(visual))
+  ) {
+    return 'dialogue_native_audio';
+  }
+
+  if (
+    showProduct &&
+    (PRODUCT_HYPERMOTION_RE.test(visual) ||
+      styleModule === 'producto_pro' ||
+      (isLast && role === 'cta' && !/habla|rostro|selfie|persona|creador/.test(visual)))
+  ) {
+    return 'product_hypermotion';
+  }
+
+  if (BROLL_METAPHOR_RE.test(visual) || (styleModule === 'zack_d_3d' && !showProduct)) {
+    return 'broll_metaphor';
+  }
+
+  if (showProduct && !/persona|rostro|mujer|hombre|creador|presentador|personaje|esqueleto|minifigura|doctor/.test(visual)) {
+    return 'product_hypermotion';
+  }
+
+  return 'character_performance';
+}
+
+export function buildProductionPlan({ scriptDNA = {}, visualDNA = {}, pacingDNA = {}, editingProfile = {} } = {}) {
+  const beatSeq = Array.isArray(scriptDNA?.beatSequence) ? scriptDNA.beatSequence : [];
+  const clipTypeMix = {
+    character_performance: 0,
+    dialogue_native_audio: 0,
+    product_hypermotion: 0,
+    broll_metaphor: 0,
+    screen_ui_graphic: 0,
+  };
+  let continueCount = 0;
+  for (const b of beatSeq) {
+    const ct = CLIP_TYPES.includes(b?.clipType) ? b.clipType : 'character_performance';
+    clipTypeMix[ct] += 1;
+    if (b?.transition === 'continue') continueCount += 1;
+  }
+
+  const totalBeats = beatSeq.length;
+  const dialogueBeats = clipTypeMix.dialogue_native_audio;
+  const characterBeats = clipTypeMix.character_performance + dialogueBeats;
+  const distinctTypes = Object.values(clipTypeMix).filter((n) => n > 0).length;
+
+  const isPodcastOrTalkingHead =
+    scriptDNA?.matchedFormatId === 'podcast_studio_clip' ||
+    scriptDNA?.voiceVisualRelation === 'talking_head_direct' ||
+    (totalBeats > 0 && dialogueBeats >= Math.max(1, Math.ceil(totalBeats * 0.4)));
+
+  const recommendedAudioMode = isPodcastOrTalkingHead ? 'native_h3_audio' : 'tts_voiceover';
+
+  const needsHeroCharacterSheet = Boolean(
+    characterBeats >= 2 ||
+      (characterBeats >= 1 && Array.isArray(visualDNA?.characters) && visualDNA.characters.length > 0),
+  );
+
+  const specialized3D = ['skeleton_3d', 'zack_d_3d', 'claymation', 'crochet_3d', 'pixar_3d', 'lego_3d'].includes(
+    visualDNA?.recommendedStyleModule,
+  );
+  const rawComplexity =
+    2 +
+    distinctTypes +
+    (pacingDNA?.shotCount >= 8 ? 2 : pacingDNA?.shotCount >= 5 ? 1 : 0) +
+    (specialized3D ? 2 : 0) +
+    (continueCount > 0 ? 1 : 0) +
+    (recommendedAudioMode === 'native_h3_audio' ? 1 : 0);
+  const complexityScore = clamp(Math.round(rawComplexity), 1, 10);
+
+  return {
+    complexityScore,
+    recommendedAudioMode,
+    needsHeroCharacterSheet,
+    antiDegradationRule:
+      'Max 2 chained continue hops per shot block; reset to a fresh Hero Character Sheet or Product keyframe on beat 3+ to avoid latent drift.',
+    smartResolutionRule:
+      'Smart 720p v3: render 720p native for product/label close-ups, native-audio podcast/talking-head scenes, and wide/full-body/mirror/two-shot frames; use 480p+2D upscale for tight B-roll & Bio-CGI; route pure product_hypermotion packs through $0 CPU 2x supersampled FFmpeg.',
+    lightingVarietyRule:
+      'Vary lighting per act (crisp morning/office -> neutral window/clinical -> clean balanced commercial studio); ban repetitive golden-hour or yellow/amber AI haze across every scene.',
+    clipTypeMix,
+    recommendedColorLook:
+      recommendedAudioMode === 'native_h3_audio'
+        ? 'podcast_8k_look'
+        : editingProfile?.colorLook || visualDNA?.colorLook || 'neutral_crisp_8k',
+  };
+}
+
 export function extractScriptDNA(
   rawSource,
   analysis = {},
@@ -815,31 +941,58 @@ export function extractScriptDNA(
           tr.mode === 'declared_silent'
             ? 0
             : Math.max(4, Math.min(18, Math.round(dur * wordsPerSec)));
+        const visualSummary = cleanText(b?.visual || b?.visualSummary || '', 240);
+        const clipType = classifyBeatClipType(
+          { ...b, role, visualSummary },
+          {
+            voiceVisualRelation,
+            matchedFormatId: match.matchedFormatId,
+            styleModule: visualDNA?.recommendedStyleModule || 'ugc_realista',
+            isLast: idx === beats.length - 1,
+            showProduct,
+          },
+        );
         return {
           index: idx + 1,
           id: b?.id || `B${idx + 1}`,
           role,
+          clipType,
           observedFrom: from,
           observedTo: to,
           durationSec: dur,
           wordBudget,
           showProduct,
           transition: idx === 0 ? 'cut' : b?.transition === 'continue' ? 'continue' : 'cut',
-          visualSummary: cleanText(b?.visual || b?.visualSummary || '', 240),
+          visualSummary,
         };
       })
-    : (getAdFormatById(match.matchedFormatId)?.beatBlueprint || []).map((b, idx) => ({
-        index: idx + 1,
-        id: `B${idx + 1}`,
-        role: b.role,
-        observedFrom: round2(idx * (b.durationSec || 2.8)),
-        observedTo: round2((idx + 1) * (b.durationSec || 2.8)),
-        durationSec: round2(b.durationSec || 2.8),
-        wordBudget: Number(b.maxWords || 10),
-        showProduct: Boolean(b.showProduct),
-        transition: 'cut',
-        visualSummary: cleanText(b.goal || b.label || '', 240),
-      }));
+    : (getAdFormatById(match.matchedFormatId)?.beatBlueprint || []).map((b, idx, arr) => {
+        const showProduct = Boolean(b.showProduct);
+        const visualSummary = cleanText(b.goal || b.label || '', 240);
+        const clipType = classifyBeatClipType(
+          { ...b, visualSummary },
+          {
+            voiceVisualRelation,
+            matchedFormatId: match.matchedFormatId,
+            styleModule: visualDNA?.recommendedStyleModule || 'ugc_realista',
+            isLast: idx === arr.length - 1,
+            showProduct,
+          },
+        );
+        return {
+          index: idx + 1,
+          id: `B${idx + 1}`,
+          role: b.role,
+          clipType,
+          observedFrom: round2(idx * (b.durationSec || 2.8)),
+          observedTo: round2((idx + 1) * (b.durationSec || 2.8)),
+          durationSec: round2(b.durationSec || 2.8),
+          wordBudget: Number(b.maxWords || 10),
+          showProduct,
+          transition: 'cut',
+          visualSummary,
+        };
+      });
 
   const roleSequence = beatSequence.map((b) => b.role);
   const persuasionFramework = cleanText(rawScript.persuasionFramework, 80) || match.scriptFramework;
@@ -906,8 +1059,17 @@ export function buildReferenceBlueprint(
     parsed.visualDNA;
 
   if (isAlreadyBlueprint && cutTimestamps == null && transcript == null && durationSec == null && audioProfile == null) {
+    const productionPlan =
+      parsed.productionPlan ||
+      buildProductionPlan({
+        scriptDNA: parsed.scriptDNA,
+        visualDNA: parsed.visualDNA,
+        pacingDNA: parsed.pacingDNA,
+        editingProfile: parsed.editingProfile,
+      });
     return {
       ...parsed,
+      productionPlan,
       summary: parsed.summary || summarizeBlueprintForUI(parsed),
     };
   }
@@ -922,6 +1084,7 @@ export function buildReferenceBlueprint(
         beats: (parsed.scriptDNA?.beatSequence || []).map((b) => ({
           id: b.id,
           role: b.role,
+          clipType: b.clipType,
           observedFrom: b.observedFrom,
           observedTo: b.observedTo,
           visual: b.visualSummary,
@@ -968,6 +1131,13 @@ export function buildReferenceBlueprint(
     visualDNA,
   });
 
+  const productionPlan = buildProductionPlan({
+    scriptDNA,
+    visualDNA,
+    pacingDNA,
+    editingProfile,
+  });
+
   const blueprint = {
     version: BLUEPRINT_VERSION,
     topic: cleanText(normalizedAnalysis.topic || '', 300),
@@ -978,6 +1148,7 @@ export function buildReferenceBlueprint(
     editingProfile,
     scriptDNA,
     visualDNA,
+    productionPlan,
     // Keep lightweight legacy mirrors so older consumers reading `.pacing` still work seamlessly
     pacing: {
       avgShotSeconds: pacingDNA.avgShotSeconds,
@@ -1010,6 +1181,9 @@ export function toScriptEngineDirective(blueprintInput, { targetSeconds = null }
   const e = bp.editingProfile || {};
   const s = bp.scriptDNA || {};
   const v = bp.visualDNA || {};
+  const plan =
+    bp.productionPlan ||
+    buildProductionPlan({ scriptDNA: s, visualDNA: v, pacingDNA: p, editingProfile: e });
 
   const effTarget = Number(targetSeconds) || p.durationSec || 35;
   const targetCuts = Math.max(4, Math.min(20, Math.round(effTarget / (p.avgShotSeconds || 2.8))));
@@ -1018,9 +1192,14 @@ export function toScriptEngineDirective(blueprintInput, { targetSeconds = null }
     .slice(0, 12)
     .map(
       (b) =>
-        `  ${b.index}. [${String(b.role || 'beat').toUpperCase()}] (~${b.durationSec}s, ~${b.wordBudget} palabras, transición=${b.transition}, producto=${b.showProduct ? 'SÍ' : 'NO'})${b.visualSummary ? `: ${b.visualSummary}` : ''}`,
+        `  ${b.index}. [${String(b.role || 'beat').toUpperCase()}] (clipType=${b.clipType || 'character_performance'}, ~${b.durationSec}s, ~${b.wordBudget} palabras, transición=${b.transition}, producto=${b.showProduct ? 'SÍ' : 'NO'})${b.visualSummary ? `: ${b.visualSummary}` : ''}`,
     )
     .join('\n');
+
+  const audioDirective =
+    plan.recommendedAudioMode === 'native_h3_audio'
+      ? 'native_h3_audio (Podcast/Talking-Head: usa diálogo natural en español mexicano entre comillas en escenas dialogue_native_audio con lip-sync directo y reserva TTS solo para end-card/producto)'
+      : 'tts_voiceover (locución sobre B-roll silencioso: exige mouth closed / silent expressive acting en escenas sin diálogo nativo)';
 
   return [
     'ADN COMPLETO DE VIDEO DE REFERENCIA A CLONAR (Reference Blueprint v2):',
@@ -1031,6 +1210,8 @@ export function toScriptEngineDirective(blueprintInput, { targetSeconds = null }
     `- TONO Y PERSONA: ${s.tone} — ${s.persona} | Relación voz-vs-imagen: ${s.voiceVisualRelation}.`,
     `- ESTILO DE EDICIÓN OBJETIVO: preset=${e.presetId}, transición=${e.pacing?.transition || 'hard_cut'}, subtítulos=${e.subtitleStyle?.position || 'bottom'}/${e.subtitleStyle?.animation || 'none'} (máx ${e.subtitleStyle?.maxWordsPerChunk || 4} palabras), banner superior=${e.hookTreatment?.hasTopBanner ? 'SÍ' : 'NO'}, abre con cara=${e.hookTreatment?.opensWithFace ? 'SÍ' : 'NO'}, abre con producto=${e.hookTreatment?.opensWithProduct ? 'SÍ' : 'NO'}.`,
     `- ESTILO VISUAL Y REVELACIÓN DE PRODUCTO: ${v.medium} (módulo=${v.recommendedStyleModule}, iluminación=${v.lighting}, encuadre=${v.framing}, producto entra en ${v.productRevealSec !== null && v.productRevealSec !== undefined ? `${v.productRevealSec}s` : 'mitad del anuncio'}).`,
+    `- PLAN DE PRODUCCIÓN (5 Clip Types: character_performance | dialogue_native_audio | product_hypermotion | broll_metaphor | screen_ui_graphic): complejidad=${plan.complexityScore}/10, modoAudio=${audioDirective}, heroCharacterSheet=${plan.needsHeroCharacterSheet ? 'SÍ' : 'NO'}.`,
+    `- REGLAS TÉCNICAS DE PRODUCCIÓN: Smart 720p v3 (720p nativo en producto/wide/full-body/mirror/podcast/nativeAudio; product_hypermotion en FFmpeg CPU $0) | Anti-degradación: máximo 2 saltos "continue" encadenados (reinicia a keyframe fresco en el 3ro) | Iluminación variada por acto (prohibida neblina amarilla/golden-hour repetitiva en todas las escenas).`,
     s.roleSequence?.length ? `- SECUENCIA NARRATIVA OBLIGATORIA: ${s.roleSequence.join(' → ')}.` : '',
     beatLines ? `- MAPA BEAT-POR-BEAT DE LA REFERENCIA (adapta cada bloque 100% al producto del cliente):\n${beatLines}` : '',
     '- REGLA DE SEGURIDAD: clona ritmo, duración de hook, fórmula persuasiva y energía visual; NUNCA copies marcas ajenas, rostros ajenos ni afirmaciones médicas sin respaldo.',
@@ -1053,6 +1234,14 @@ export function toStoryboardDirectorDirective(blueprintInput) {
   const e = bp.editingProfile || {};
   const v = bp.visualDNA || {};
   const s = bp.scriptDNA || {};
+  const plan =
+    bp.productionPlan ||
+    buildProductionPlan({ scriptDNA: s, visualDNA: v, pacingDNA: p, editingProfile: e });
+
+  const mixSummary = Object.entries(plan.clipTypeMix || {})
+    .filter(([, count]) => count > 0)
+    .map(([k, count]) => `${k}=${count}`)
+    .join(', ');
 
   return [
     'REFERENCE VISUAL BLUEPRINT TO CLONE (adapt 100% to the client product, never copy competitor logos/people):',
@@ -1061,5 +1250,10 @@ export function toStoryboardDirectorDirective(blueprintInput) {
     `- Pacing & camera energy: ~${p.avgShotSeconds}s per shot (${p.cutRhythm}), primary edit transition=${e.pacing?.transition || 'hard_cut'}, hook duration=${p.hookDurationSec}s.`,
     `- Opening & product reveal timing: opensWithFace=${Boolean(e.hookTreatment?.opensWithFace)}, opensWithProduct=${Boolean(e.hookTreatment?.opensWithProduct)}, productRevealSec=${v.productRevealSec !== null && v.productRevealSec !== undefined ? `${v.productRevealSec}s` : 'mid-ad'}.`,
     `- Voice-to-visual mode: ${s.voiceVisualRelation || 'hybrid_face_and_demo'}.`,
+    `- Production plan (5 clip types: character_performance, dialogue_native_audio, product_hypermotion, broll_metaphor, screen_ui_graphic): complexity=${plan.complexityScore}/10, audioMode=${plan.recommendedAudioMode}, needsHeroCharacterSheet=${Boolean(plan.needsHeroCharacterSheet)}${mixSummary ? `, beatMix=[${mixSummary}]` : ''}.`,
+    `- Audio & lip-sync routing: ${plan.recommendedAudioMode === 'native_h3_audio' ? 'For dialogue_native_audio podcast/talking-head scenes set nativeAudio=true and include exact quoted Mexican Spanish dialogue in motionPrompt; for product/B-roll set nativeAudio=false with "mouth closed, silent expressive acting".' : 'For narrated B-roll/character scenes set nativeAudio=false and enforce "mouth closed, silent expressive acting, no lipsync".'}`,
+    `- Smart 720p & Hypermotion rule: ${plan.smartResolutionRule}`,
+    `- Anti-degradation rule (max 2 chained hops): ${plan.antiDegradationRule}`,
+    `- Anti-yellow-haze varied lighting rule: ${plan.lightingVarietyRule}`,
   ].join('\n');
 }

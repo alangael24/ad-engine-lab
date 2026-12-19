@@ -1,1 +1,61 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tu compra | CreativeRush</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400..500&display=swap"><link rel="stylesheet" href="/assets/onboarding.css"><script defer src="/assets/meta-pixel.js"></script></head><body><header class="on-nav"><a class="on-logo" href="/">Creative<span>Rush</span></a></header><main class="on-main"><div class="on-heading"><h1 id="payment-title">Comprobando tu pago…</h1><p>Confirmamos tu compra con Stripe y acreditamos tu saldo.</p></div><section class="plan-card"><h2 id="plan-name">Tu paquete de CreativeRush</h2><p id="plan-includes" class="muted">Esperando la confirmación del pago.</p><p class="plan-price" id="plan-price">Pago único</p><h3 id="access-status">Comprobando tu cuenta…</h3><p id="access-detail" class="muted" role="status" aria-live="polite"></p><a id="open-tool" class="on-button" style="display:block;text-align:center" href="/anuncios-lab/" aria-disabled="true">Ir a mis anuncios →</a><p class="muted">Usa el mismo correo de tu compra. No vuelvas a pagar si la confirmación tarda; los eventos repetidos no duplican el saldo.</p></section></main><script type="module" src="/assets/thanks-account.js"></script></body></html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Tu compra | CreativeRush</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..600&family=Geist+Mono:wght@400..500&display=swap" />
+  <link rel="icon" href="/assets/favicon.png" />
+  <link rel="stylesheet" href="/assets/onboarding.css" />
+  <script defer src="/assets/meta-pixel.js"></script>
+</head>
+<body>
+  <header class="on-nav">
+    <a class="on-logo" href="/">Creative<span>Rush</span></a>
+  </header>
+  <main class="on-main">
+    <div class="on-heading">
+      <h1 id="payment-title">Comprobando tu pago…</h1>
+      <p id="payment-subtitle">Confirmamos tu compra con Mercado Pago y preparamos tu estudio.</p>
+    </div>
+
+    <section class="plan-card" id="purchase-summary-card">
+      <h2 id="plan-name">Tu paquete de CreativeRush</h2>
+      <p id="plan-includes" class="muted">Esperando la confirmación del pago.</p>
+      <p class="plan-price" id="plan-price">Pago único</p>
+      <h3 id="access-status">Comprobando tu pago…</h3>
+      <p id="access-detail" class="muted" role="status" aria-live="polite"></p>
+
+      <div id="claim-account-box" class="account-card" style="margin-top:16px;padding:20px;box-shadow:none" hidden>
+        <p class="muted" style="margin:0 0 14px">Confirma o cambia el correo donde quieres usar tus créditos (puede ser distinto al de Mercado Pago). Entras directo sin contraseña.</p>
+        <form id="claim-form">
+          <label for="claim-email">Tu correo para entrar a CreativeRush</label>
+          <input id="claim-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="tu@marca.com" required maxlength="254" />
+          <button class="on-button" id="claim-submit" type="submit" style="background:#111;color:#fff;border-color:#111;margin-top:12px">Activar cuenta y crear mi primer anuncio →</button>
+        </form>
+        <div class="auth-divider"><span>o actívala en 1 toque con Google</span></div>
+        <button type="button" class="google-button" id="claim-google">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path fill="#4285F4" d="M21.6 12.23c0-.71-.06-1.39-.18-2.05H12v3.88h5.38a4.61 4.61 0 0 1-2 3.02v2.51h3.24c1.89-1.74 2.98-4.31 2.98-7.36Z"/><path fill="#34A853" d="M12 22c2.7 0 4.96-.89 6.61-2.41l-3.24-2.51c-.9.6-2.05.96-3.37.96-2.6 0-4.81-1.76-5.6-4.13H3.05v2.59A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.4 13.91A6 6 0 0 1 6.09 12c0-.66.11-1.31.31-1.91V7.5H3.05A10 10 0 0 0 2 12c0 1.61.39 3.14 1.05 4.5l3.35-2.59Z"/><path fill="#EA4335" d="M12 5.96c1.47 0 2.79.51 3.83 1.51l2.87-2.87A9.61 9.61 0 0 0 12 2a10 10 0 0 0-8.95 5.5l3.35 2.59c.79-2.37 3-4.13 5.6-4.13Z"/></svg>
+          <span id="claim-google-label">Continuar con Google</span>
+        </button>
+        <p id="claim-message" class="on-message" role="status" aria-live="polite"></p>
+      </div>
+
+      <a id="open-tool" class="on-button" style="display:block;text-align:center" href="/estudio/nuevo/" aria-disabled="true">Ir a mis anuncios →</a>
+      <p id="thanks-footnote" class="muted" style="margin-top:12px">No vuelvas a pagar si la confirmación tarda unos segundos; nunca te cobramos doble.</p>
+    </section>
+
+    <section id="post-purchase-upsell" class="plan-card featured" style="margin-top:20px" hidden>
+      <div class="plan-topline"><span class="plan-label">OFERTA ESPECIAL · PAGA 10, LLEVA 5 GRATIS</span><span class="plan-value">$67 / anuncio</span></div>
+      <h2>¿Quieres sumar 15 anuncios más por $1,000 MXN?</h2>
+      <div class="plan-compare" style="margin-top:8px"><del class="plan-strike">$3,000 MXN</del><span class="plan-save">AHORRAS $2,000 · 67% OFF</span></div>
+      <p class="muted">Asegura 15 anuncios adicionales (15 min totales) sin vencimiento antes de que suba a tarifa regular ($200/anuncio).</p>
+      <a class="on-button" style="display:block;text-align:center" href="/planes/?plan=bundle15_1000" data-direct-plan="bundle15_1000">Sumar Bundle Pro 15 ($1,000 MXN) →</a>
+    </section>
+  </main>
+  <script type="module" src="/assets/thanks-account.js"></script>
+</body>
+</html>

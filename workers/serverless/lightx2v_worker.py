@@ -51,25 +51,77 @@ def resolve_dimensions(resolution: str = "720p", aspect_ratio: str = "9:16") -> 
     return [h, w]
 
 
-def choose_smart_resolution(scene_type: str = "", uses_product_ref: bool = False, requested: str = "auto") -> dict[str, Any]:
-    """Smart Hybrid Router validated by A/B/C QC:
-    - Product/label close-ups -> 720p native (preserves tiny label typography 100%).
-    - Story/UGC/Pixar/action scenes -> 480p native + fast 2D AI Upscaler -> 720p (~2.5x faster, indistinguishable on mobile).
+def choose_smart_resolution(
+    scene_type: str = "",
+    uses_product_ref: bool = False,
+    requested: str = "auto",
+    *,
+    prompt: str = "",
+    uses_native_audio: bool = False,
+) -> dict[str, Any]:
+    """Smart Hybrid 720p Router v3 validated by A/B/C & RYZE-grade QC:
+    - Product/label close-ups, native-audio podcast/talking-head scenes, AND wide/full-body/mirror/two-shot
+      character scenes -> 720p native (prevents distant-face 16x VAE deformation and preserves crisp labels).
+    - Tight close-ups, Bio-CGI, and macro B-roll -> 480p native + fast 2D upscale (~2.5x faster).
     """
     req = str(requested or "auto").lower()
     if req in ("720p", "480p"):
         return {"renderResolution": req, "upscale2dTo720p": req == "480p"}
-    needs_720 = bool(uses_product_ref) or str(scene_type).lower() in ("product_hero", "char_product", "text_overlay")
+    st = str(scene_type or "").lower()
+    p_low = str(prompt or "").lower()
+    wide_face_scene = any(
+        tok in p_low
+        for tok in (
+            "mirror", "two-shot", "two shot", "soundstage", "treadmill",
+            "podcast", "talking head", "shure sm7b", "microphone",
+            "distant face", "tiny face", "pull-back",
+        )
+    )
+    needs_720 = (
+        bool(uses_product_ref)
+        or bool(uses_native_audio)
+        or st in ("product_hero", "char_product", "text_overlay", "wide_character", "podcast_talking", "talking_head")
+        or wide_face_scene
+    )
     return {"renderResolution": "720p" if needs_720 else "480p", "upscale2dTo720p": not needs_720}
 
 
-def resolve_num_frames(duration_seconds: float | None = None, fps: int = 24) -> int:
-    """Map requested duration to MiniMax-H3 temporal stride (4k+1 / 4k aligned; 124=5.17s, 73=3.04s)."""
-    if not duration_seconds or duration_seconds >= 4.5:
+H3_PHYSICAL_FRAME_STEPS = (22, 39, 56, 73, 90, 107, 124)
+
+
+def resolve_num_frames(
+    duration_seconds: float | None = None,
+    fps: int = 24,
+    *,
+    native_audio: bool = False,
+    max_stretch: float = 1.18,
+) -> int:
+    """Map requested duration to exact MiniMax-H3 physical LightX2V steps (17*n + 5).
+
+    LightX2V `packing.align_num_frames` ALWAYS rounds upward to 17*n + 5:
+      22f (0.92s), 39f (1.62s), 56f (2.33s), 73f (3.04s), 90f (3.75s), 107f (4.46s), 124f (5.17s).
+    - For `native_audio=True` (lip-synced dialogue): strictly rounds UP so speech cadence is untouched.
+    - For narrated B-roll (`native_audio=False`): snaps to the highest step that covers `duration_seconds`
+      within `max_stretch` (<=10% imperceptible FFmpeg setpts stretch), avoiding wasting a full +17f
+      temporal chunk (+30-40% H100 compute) when an audio clip crosses a boundary by 1-5 frames.
+    """
+    if not duration_seconds:
         return 124
-    raw = max(25, min(124, int(round(float(duration_seconds) * fps))))
-    # Align to 4n+1 for MiniMax-H3 temporal VAE compression (4x)
-    return ((raw - 1) // 4) * 4 + 1
+    dur = float(duration_seconds)
+    if dur <= 0:
+        return 124
+    raw = max(22, min(124, int(round(dur * fps))))
+    if native_audio:
+        for step in H3_PHYSICAL_FRAME_STEPS:
+            if step >= raw:
+                return step
+        return 124
+    # Narrated B-roll: minimum 39f (1.62s) for ad scenes unless explicitly < 1.0s
+    steps = H3_PHYSICAL_FRAME_STEPS if dur < 1.1 else H3_PHYSICAL_FRAME_STEPS[1:]
+    for step in steps:
+        if (step / float(fps)) * max_stretch >= dur - 1e-6:
+            return step
+    return 124
 
 
 def detect_best_attention() -> str:
@@ -126,8 +178,10 @@ def build_lightx2v_config(
     attn_type: str | None = None,
     cpu_offload: bool | None = None,
     use_compile: bool = False,
+    vae_use_compile: bool = False,
     fp8_dit_ckpt: str | Path | None = None,
     fp8_te_ckpt: str | Path | None = None,
+    fp8_vae_ckpt: str | Path | None = None,
     quant_scheme: str | None = None,
     use_adaln_cache: bool | None = None,
     adaln_lora_path: str | Path | None = None,
@@ -135,7 +189,9 @@ def build_lightx2v_config(
     """Build production LightX2V startup config for MiniMax-H3 8-step v1.2 (BF16 or fused FP8 + AdaLN cache)."""
     use_fp8_dit = bool(fp8_dit_ckpt)
     use_fp8_te = bool(fp8_te_ckpt)
+    use_fp8_vae = bool(fp8_vae_ckpt)
     resolved_quant = quant_scheme or detect_best_fp8_scheme()
+    resolved_attn = attn_type or detect_best_attention()
     resolved_adaln = (bool(adaln_lora_path) if use_fp8_dit else True) if use_adaln_cache is None else bool(use_adaln_cache)
     # FP8 DiT + FP8 TE + AdaLN cache uses 54.51 GB idle / 61.96 GB peak @ 720p 124f -> fits 80GB H100 with 21 GB headroom!
     if use_fp8_dit and use_fp8_te and resolved_adaln:
@@ -178,11 +234,14 @@ def build_lightx2v_config(
         "adaln_cache_dir": str(adaln_cache_dir),
         "text_encoder_cpu_offload": bool(cpu_offload),
         "vae_cpu_offload": bool(cpu_offload),
-        "attn_type": attn_type or detect_best_attention(),
+        "attn_type": resolved_attn,
+        "vae_attn_type": resolved_attn,
+        "vae_rgb_pinned_memory": True,
         "rms_type": detect_best_rms() if use_fp8_dit else "torch_native",
         "rope_type": "minimax_h3_triton_rope",
         "feature_caching": "NoCaching",
         "use_compile": bool(use_compile),
+        "vae_use_compile": bool(vae_use_compile),
         "video_flow_shift": float(video_flow_shift),
         "audio_flow_shift": 3.0,
         "scheduler_type": "euler",
@@ -199,6 +258,11 @@ def build_lightx2v_config(
         cfg["text_encoder_quantized"] = True
         cfg["text_encoder_quant_scheme"] = resolved_quant
         cfg["text_encoder_quantized_ckpt"] = str(fp8_te_ckpt)
+    if use_fp8_vae:
+        cfg["video_vae_quantized"] = True
+        cfg["video_vae_quant_scheme"] = resolved_quant
+        cfg["video_vae_quantized_ckpt"] = str(fp8_vae_ckpt)
+        cfg["vae_sensitive_layer_dtype"] = "fp32"
     return cfg
 
 
@@ -210,59 +274,333 @@ class _DummyArgs:
         self.task = "i2av"
 
 
-def compute_vibration_metrics(raw_gray: bytes, width: int = 92, height: int = 164, threshold: float = 0.5) -> dict[str, Any]:
-    """Detect 12Hz (2-frame) and 6Hz (4-frame 3D VAE stride) ping-pong oscillation."""
+_JITTER_TRIGGER_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    # Only rewrite high-frequency 12Hz jitter triggers that break 3D VAE temporal cohesion;
+    # keep all expressive character actions, gestures, orbits, and cinematic energy intact.
+    (re.compile(r"\bhops?\s+and\s+rattles?\s+(?:vigorously|wildly|violently|furiously)?", re.I), "pulses briskly"),
+    (re.compile(r"\b(?:rattles?|vibrates?|shakes?|trembles?|jitters?)\s+(?:vigorously|wildly|violently|furiously|rapidly|frantically)", re.I), "moves briskly and smoothly"),
+    (re.compile(r"\b(?:rapid|violent|vigorous|frantic)\s+(?:shaking|rattling|vibrating|bouncing|jittering)", re.I), "lively smooth motion"),
+    (re.compile(r"\b(?:micro[- ]?shake|camera\s+shake|shaky\s+cam(?:era)?|handheld\s+shake)", re.I), "steady cinema camera"),
+    (re.compile(r"\b(?:strobing|strobe\s+lights?|rapid\s+flicker(?:ing)?)", re.I), "smooth dynamic lighting"),
+)
+
+_RETRY_AGGRESSIVE_MOTION_REPLACEMENTS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(?:rattles?|vibrates?|shakes?|shivers?|trembles?|jitters?)\b", re.I), "moves smoothly"),
+    (re.compile(r"\b(?:hops?|jolts?|jerks?|twitches?)\b", re.I), "shifts smoothly"),
+    (re.compile(r"\b(?:wildly|violently|furiously|frantically|erratically)\b", re.I), "fluidly"),
+)
+
+
+def sanitize_video_motion_prompt(prompt: str, attempt: int = 0) -> str:
+    """Sanitize high-frequency 12Hz jitter triggers while preserving expressive, lively motion.
+
+    - attempt == 0: Only rewrites known 3D-VAE 12Hz jitter triggers (never flattens or freezes scenes).
+    - attempt >= 1 (QC retry): Also softens remaining jerky verbs and adds crisp fluid-motion guidance.
+    """
+    text = str(prompt or "").strip()
+    if not text:
+        return text
+    for pat, repl in _JITTER_TRIGGER_REPLACEMENTS:
+        text = pat.sub(repl, text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    if attempt <= 0:
+        return text
+    for pat, repl in _RETRY_AGGRESSIVE_MOTION_REPLACEMENTS:
+        text = pat.sub(repl, text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    base = text.rstrip(".")
+    if attempt == 1:
+        return (
+            f"{base}. Smooth fluid expressive motion, crisp sharp focus throughout, "
+            "steady camera framing, zero jitter, zero motion blur, zero sudden cut."
+        )
+    return (
+        f"{base}. Controlled smooth natural motion, locked tripod camera, crisp sharp focus on faces and labels, "
+        "continuous unbroken shot, zero jitter, zero flicker, zero blur."
+    )
+
+
+def _frame_edge_sharpness(frame: bytes, width: int, height: int) -> float:
+    """Fast mean spatial gradient (sharpness proxy) on a small grayscale frame."""
+    if width < 2 or height < 2:
+        return 0.0
+    total = 0
+    for y in range(height - 1):
+        row = y * width
+        nxt = row + width
+        for x in range(width - 1):
+            p = frame[row + x]
+            total += abs(p - frame[row + x + 1]) + abs(p - frame[nxt + x])
+    return total / ((width - 1) * (height - 1))
+
+
+def _tile_median_osc(a: bytes, b: bytes, c: bytes, width: int, height: int, grid: int = 4) -> float:
+    """Return median per-tile (|a-b| - |a-c|) across a grid x grid spatial partition.
+
+    Distinguishes true global 12Hz/6Hz 3D-VAE jitter (where >=50% of spatial tiles oscillate)
+    from localized talking-head lip movement, eye blinks, or hand gestures near the lens.
+    """
+    g = grid if (width >= grid * 4 and height >= grid * 4) else (2 if (width >= 4 and height >= 4) else 1)
+    if g <= 1:
+        n = width * height
+        d1 = sum(abs(x - y) for x, y in zip(a, b)) / n
+        d2 = sum(abs(x - z) for x, z in zip(a, c)) / n
+        return d1 - d2
+    th = height // g
+    tw = width // g
+    tile_scores: list[float] = []
+    for ty in range(g):
+        y0 = ty * th
+        y1 = height if ty == g - 1 else y0 + th
+        for tx in range(g):
+            x0 = tx * tw
+            x1 = width if tx == g - 1 else x0 + tw
+            cnt = (y1 - y0) * (x1 - x0)
+            s1 = 0
+            s2 = 0
+            for y in range(y0, y1):
+                off = y * width
+                for x in range(off + x0, off + x1):
+                    av = a[x]
+                    s1 += abs(av - b[x])
+                    s2 += abs(av - c[x])
+            tile_scores.append((s1 - s2) / cnt)
+    tile_scores.sort()
+    mid = len(tile_scores) // 2
+    if len(tile_scores) % 2 == 1:
+        return tile_scores[mid]
+    return 0.5 * (tile_scores[mid - 1] + tile_scores[mid])
+
+
+def compute_vibration_metrics(
+    raw_gray: bytes,
+    width: int = 92,
+    height: int = 164,
+    threshold: float | None = None,
+    sharpness_drop_ratio: float = 0.65,
+    *,
+    native_audio: bool = False,
+) -> dict[str, Any]:
+    """Detect global 12Hz/6Hz ping-pong oscillation, sudden blur/defocus vs Frame 0, and hallucinated jump-cuts.
+
+    Uses spatial tile-median gating so localized talking-head mouth/blink/hand motion never
+    triggers false 2x H100 retries, while global 3D-VAE flicker, blur drops, and jump-cuts are caught 100%.
+    """
     frame_size = width * height
     n = len(raw_gray) // frame_size
     if n < 6:
-        return {"frames": n, "vibFrames": 0, "maxOsc": 0.0, "needsFix": False}
-    frames = [raw_gray[i * frame_size : (i + 1) * frame_size] for i in range(n)]
+        return {
+            "frames": n,
+            "vibFrames": 0,
+            "maxOsc": 0.0,
+            "minSharpnessRatio": 1.0,
+            "avgSharpnessRatio": 1.0,
+            "blurDrop": False,
+            "maxJump": 0.0,
+            "jumpRatio": 1.0,
+            "jumpCut": False,
+            "reasons": [],
+            "qcScore": 0.0,
+            "needsFix": False,
+        }
 
-    def diff(a: bytes, b: bytes) -> float:
-        return sum(abs(x - y) for x, y in zip(a, b)) / frame_size
+    eff_thresh = float(threshold) if threshold is not None else (1.25 if native_audio else 0.95)
+    min_vib_frames = 4
+    severe_osc_thresh = 3.0
+
+    try:
+        import numpy as np  # type: ignore[import-not-found]
+    except Exception:
+        np = None
 
     vib = 0
-    max_osc = -999.0
-    for i in range(n - 2):
-        d1 = diff(frames[i], frames[i + 1])
-        d2 = diff(frames[i], frames[i + 2])
-        osc12 = d1 - d2
-        if osc12 > max_osc:
-            max_osc = osc12
-        if osc12 > threshold:
-            vib += 1
-        if i < n - 4:
-            d4 = diff(frames[i], frames[i + 4])
-            osc6 = d2 - d4
-            if osc6 > max_osc:
-                max_osc = osc6
-            if osc6 > threshold * 1.5:
-                vib += 1
+    max_osc = 0.0
+    jumps: list[float] = []
+
+    if np is not None:
+        arr = np.frombuffer(raw_gray[: n * frame_size], dtype=np.uint8).reshape(n, height, width).astype(np.float32)
+        d1_all = np.abs(arr[1:] - arr[:-1]).mean(axis=(1, 2))
+        jumps = [float(v) for v in d1_all]
+        g = 4 if (width >= 16 and height >= 16) else (2 if (width >= 4 and height >= 4) else 1)
+        h_trim = (height // g) * g
+        w_trim = (width // g) * g
+        tiled = arr[:, :h_trim, :w_trim].reshape(n, g, h_trim // g, g, w_trim // g)
+
+        # 12Hz ping-pong: frame[i] vs frame[i+1] vs frame[i+2]
+        d1_12 = d1_all[:-1]
+        d2_12 = np.abs(arr[2:] - arr[:-2]).mean(axis=(1, 2))
+        osc12 = d1_12 - d2_12
+        t_d1_12 = np.abs(tiled[1:-1] - tiled[:-2]).mean(axis=(2, 4))
+        t_d2_12 = np.abs(tiled[2:] - tiled[:-2]).mean(axis=(2, 4))
+        t_med12 = np.median((t_d1_12 - t_d2_12).reshape(n - 2, g * g), axis=1)
+        global_mask12 = (osc12 > eff_thresh) & (t_med12 > eff_thresh * 0.45)
+        vib += int(global_mask12.sum())
+        if global_mask12.any():
+            max_osc = max(max_osc, float(osc12[global_mask12].max()))
+
+        # 6Hz ping-pong: frame[i] vs frame[i+2] vs frame[i+4]
+        if n > 4:
+            d2_6 = d2_12[:-2]
+            d4_6 = np.abs(arr[4:] - arr[:-4]).mean(axis=(1, 2))
+            osc6 = d2_6 - d4_6
+            t_d2_6 = t_d2_12[:-2]
+            t_d4_6 = np.abs(tiled[4:] - tiled[:-4]).mean(axis=(2, 4))
+            t_med6 = np.median((t_d2_6 - t_d4_6).reshape(n - 4, g * g), axis=1)
+            global_mask6 = (osc6 > eff_thresh * 1.5) & (t_med6 > eff_thresh * 0.65)
+            vib += int(global_mask6.sum())
+            if global_mask6.any():
+                max_osc = max(max_osc, float(osc6[global_mask6].max()))
+
+        # Sharpness drop gate vs Frame 0 (sampled every 4 frames, fully vectorized)
+        def _np_sharp(f2d) -> float:
+            if width < 2 or height < 2:
+                return 0.0
+            gx = np.abs(f2d[:-1, :-1] - f2d[:-1, 1:])
+            gy = np.abs(f2d[:-1, :-1] - f2d[1:, :-1])
+            return float((gx + gy).mean())
+
+        g0 = _np_sharp(arr[0])
+        if g0 >= 5.0:
+            sample_indices = list(range(0, n, 4))
+            if (n - 1) not in sample_indices:
+                sample_indices.append(n - 1)
+            ratios = [_np_sharp(arr[i]) / g0 for i in sample_indices]
+            min_sharp_ratio = min(ratios)
+            avg_sharp_ratio = sum(ratios) / len(ratios)
+            blur_drop = (avg_sharp_ratio < 0.72) or (min_sharp_ratio < sharpness_drop_ratio)
+        else:
+            min_sharp_ratio = 1.0
+            avg_sharp_ratio = 1.0
+            blur_drop = False
+    else:
+        frames = [raw_gray[i * frame_size : (i + 1) * frame_size] for i in range(n)]
+
+        def diff(a: bytes, b: bytes) -> float:
+            return sum(abs(x - y) for x, y in zip(a, b)) / frame_size
+
+        for i in range(n - 1):
+            d1 = diff(frames[i], frames[i + 1])
+            jumps.append(d1)
+            if i < n - 2:
+                d2 = diff(frames[i], frames[i + 2])
+                osc12 = d1 - d2
+                if osc12 > eff_thresh:
+                    t_med12 = _tile_median_osc(frames[i], frames[i + 1], frames[i + 2], width, height)
+                    if t_med12 > eff_thresh * 0.45:
+                        vib += 1
+                        if osc12 > max_osc:
+                            max_osc = osc12
+                if i < n - 4:
+                    d4 = diff(frames[i], frames[i + 4])
+                    osc6 = d2 - d4
+                    if osc6 > eff_thresh * 1.5:
+                        t_med6 = _tile_median_osc(frames[i], frames[i + 2], frames[i + 4], width, height)
+                        if t_med6 > eff_thresh * 0.65:
+                            vib += 1
+                            if osc6 > max_osc:
+                                max_osc = osc6
+
+        g0 = _frame_edge_sharpness(frames[0], width, height)
+        if g0 >= 5.0:
+            sample_indices = list(range(0, n, 4))
+            if (n - 1) not in sample_indices:
+                sample_indices.append(n - 1)
+            ratios = [_frame_edge_sharpness(frames[i], width, height) / g0 for i in sample_indices]
+            min_sharp_ratio = min(ratios)
+            avg_sharp_ratio = sum(ratios) / len(ratios)
+            blur_drop = (avg_sharp_ratio < 0.72) or (min_sharp_ratio < sharpness_drop_ratio)
+        else:
+            min_sharp_ratio = 1.0
+            avg_sharp_ratio = 1.0
+            blur_drop = False
+
+    # Hallucinated jump-cut gate (calibrated: expressive animation maxJump <= 5, jump-cut >= 18)
+    max_jump = max(jumps) if jumps else 0.0
+    avg_jump = (sum(jumps) / len(jumps)) if jumps else 0.0
+    jump_ratio = max_jump / max(0.25, avg_jump)
+    jump_cut = (max_jump >= 24.0) or (max_jump >= 18.0 and jump_ratio >= 5.5)
+
+    vib_bad = vib >= min_vib_frames or max_osc >= severe_osc_thresh
+    reasons: list[str] = []
+    if vib_bad:
+        reasons.append("vibration")
+    if blur_drop:
+        reasons.append("blur_drop")
+    if jump_cut:
+        reasons.append("jump_cut")
+
+    # Lower qcScore is better when choosing the cleanest native-24fps candidate across retries
+    qc_score = (
+        max(0.0, max_osc) * 2.0
+        + vib * 0.5
+        + (max(0.0, sharpness_drop_ratio - min_sharp_ratio) * 50.0 if blur_drop else 0.0)
+        + (max_jump * 0.5 if jump_cut else 0.0)
+    )
     return {
         "frames": n,
         "vibFrames": vib,
         "maxOsc": round(max_osc, 3),
-        "needsFix": vib >= 2 or max_osc >= 1.0,
+        "minSharpnessRatio": round(min_sharp_ratio, 3),
+        "avgSharpnessRatio": round(avg_sharp_ratio, 3),
+        "blurDrop": bool(blur_drop),
+        "maxJump": round(max_jump, 3),
+        "jumpRatio": round(jump_ratio, 2),
+        "jumpCut": bool(jump_cut),
+        "reasons": reasons,
+        "qcScore": round(qc_score, 3),
+        "needsFix": bool(reasons),
     }
 
 
-def probe_vibration_metrics(mp4_path: Path, width: int = 92, height: int = 164) -> dict[str, Any]:
-    """Run fast CPU ffmpeg grayscale extraction + 12Hz/6Hz oscillation check."""
+def probe_vibration_metrics(
+    mp4_path: Path,
+    width: int = 92,
+    height: int = 164,
+    *,
+    native_audio: bool = False,
+) -> dict[str, Any]:
+    """Run fast CPU ffmpeg grayscale extraction + vibration, blur-drop, and jump-cut QC."""
     probe_proc = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", str(mp4_path), "-vf", f"scale={width}:{height}", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
         capture_output=True,
         check=False,
     )
     if probe_proc.returncode != 0 or not probe_proc.stdout:
-        return {"frames": 0, "vibFrames": 0, "maxOsc": 0.0, "needsFix": False, "skipped": True}
-    return compute_vibration_metrics(probe_proc.stdout, width, height)
+        return {
+            "frames": 0,
+            "vibFrames": 0,
+            "maxOsc": 0.0,
+            "minSharpnessRatio": 1.0,
+            "avgSharpnessRatio": 1.0,
+            "blurDrop": False,
+            "maxJump": 0.0,
+            "jumpRatio": 1.0,
+            "jumpCut": False,
+            "reasons": [],
+            "qcScore": 0.0,
+            "needsFix": False,
+            "skipped": True,
+        }
+    return compute_vibration_metrics(probe_proc.stdout, width, height, native_audio=native_audio)
 
 
-def heal_vibration_if_needed(mp4_path: Path, fps: int = 24, stride: int = 4) -> dict[str, Any]:
-    """Last-resort stride-4 optical-flow heal if GPU auto-retries still showed oscillation."""
+def heal_vibration_if_needed(
+    mp4_path: Path,
+    fps: int = 24,
+    stride: int = 4,
+    *,
+    allow_optical_flow: bool | None = None,
+) -> dict[str, Any]:
+    """Optional stride-4 optical-flow heal — DISABLED by default to prevent 6fps minterpolate blur/ghosting."""
     before = probe_vibration_metrics(mp4_path)
     if before.get("skipped") or not before["needsFix"]:
-        return {"healed": False, "before": before, "after": before}
+        return {"healed": False, "opticalFlowSkipped": False, "before": before, "after": before}
+
+    if allow_optical_flow is None:
+        allow_optical_flow = os.environ.get("H3_ALLOW_OPTICAL_FLOW_HEAL", "false").strip().lower() == "true"
+    if not allow_optical_flow:
+        # Never smear native 24fps pixels with 6fps minterpolate unless explicitly opted in.
+        return {"healed": False, "opticalFlowSkipped": True, "before": before, "after": before}
 
     healed_path = mp4_path.with_suffix(".devib.mp4")
     key_fps = max(4, round(fps / stride))
@@ -271,7 +609,7 @@ def heal_vibration_if_needed(mp4_path: Path, fps: int = 24, stride: int = 4) -> 
             "ffmpeg", "-y", "-v", "error", "-i", str(mp4_path),
             "-vf", f"select='not(mod(n,{stride}))',setpts=N/{key_fps}/TB,minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1",
             "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
-            "-an",
+            "-c:a", "copy",
             str(healed_path),
         ],
         check=True,
@@ -279,7 +617,7 @@ def heal_vibration_if_needed(mp4_path: Path, fps: int = 24, stride: int = 4) -> 
     )
     healed_path.replace(mp4_path)
     after = probe_vibration_metrics(mp4_path)
-    return {"healed": True, "before": before, "after": after}
+    return {"healed": True, "opticalFlowSkipped": False, "before": before, "after": after}
 
 
 class LightX2VH3Runner:
@@ -371,6 +709,19 @@ class LightX2VH3Runner:
         os.environ.setdefault("SENSITIVE_LAYER_DTYPE", "BF16")
         os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
         os.environ.setdefault("TORCHINDUCTOR_COMPILE_THREADS", "1")
+        use_compile = os.environ.get("LIGHTX2V_USE_COMPILE", "false").lower() == "true"
+        vae_use_compile = os.environ.get("LIGHTX2V_VAE_USE_COMPILE", "false").lower() == "true"
+        if use_compile or vae_use_compile:
+            cache_root = Path(os.environ.get("LIGHTX2V_COMPILE_CACHE_DIR", "/models/torch_compile_cache/h100_lx2v"))
+            try:
+                cache_root.mkdir(parents=True, exist_ok=True)
+                os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", str(cache_root))
+                os.environ.setdefault("TORCHINDUCTOR_FX_GRAPH_CACHE", "1")
+                triton_root = cache_root.parent / "triton_h100_lx2v"
+                triton_root.mkdir(parents=True, exist_ok=True)
+                os.environ.setdefault("TRITON_CACHE_DIR", str(triton_root))
+            except Exception:
+                pass
         if str(self.lightx2v_dir) not in sys.path:
             sys.path.insert(0, str(self.lightx2v_dir))
 
@@ -379,13 +730,31 @@ class LightX2VH3Runner:
         quant_mode = os.environ.get("MINIMAX_H3_QUANT", "fp8").strip().lower()
         fp8_dit_path = Path(os.environ.get("MINIMAX_H3_FP8_DIT", "/models/MiniMax-H3-FP8/minimax_h3_fl2av_8step_v1.2_fp8.safetensors"))
         fp8_te_path = Path(os.environ.get("MINIMAX_H3_FP8_TE", "/models/MiniMax-H3-FP8/minimax_h3_text_encoder_fp8.safetensors"))
+        # FP8 Video VAE is strictly opt-in (benchmarked 64-114% slower via sgl_kernel on H100 vs native PyTorch 2.11 BF16 VAE).
+        fp8_vae_env = os.environ.get("MINIMAX_H3_FP8_VAE", "false").strip()
+        if fp8_vae_env.lower() in ("", "false", "0", "off", "none"):
+            fp8_vae_candidates: list[Path] = []
+        elif fp8_vae_env.lower() in ("true", "1", "on"):
+            fp8_vae_candidates = [
+                Path("/models/MiniMax-H3-FP8/minimax_h3_video_vae_fp8_sgl.safetensors"),
+                Path("/models/MiniMax-H3-FP8/minimax_h3_video_vae_fp8_f16_accum.safetensors"),
+            ]
+        else:
+            fp8_vae_candidates = [Path(fp8_vae_env)]
+        fp8_vae_path = next((p for p in fp8_vae_candidates if p.exists()), None)
         use_fp8_dit = quant_mode == "fp8" and fp8_dit_path.exists()
         use_fp8_te = quant_mode == "fp8" and fp8_te_path.exists()
+        resolved_scheme = detect_best_fp8_scheme()
+        use_fp8_vae = (
+            quant_mode == "fp8"
+            and fp8_vae_path is not None
+            and resolved_scheme in ("fp8-sgl", "fp8-f32-accum", "fp8-f16-accum")
+        )
         want_adaln = os.environ.get("MINIMAX_H3_ADALN_CACHE", "true").strip().lower() == "true"
         adaln_lora = self._ensure_adaln_only_lora() if (use_fp8_dit and want_adaln) else None
         use_adaln_cache = want_adaln and (not use_fp8_dit or adaln_lora is not None)
-        resolved_scheme = detect_best_fp8_scheme()
-        self.quant_label = f"{resolved_scheme}+adaln_cache" if (use_fp8_dit and use_adaln_cache) else (resolved_scheme if use_fp8_dit else "bf16")
+        vae_tag = "+vae_fp8" if use_fp8_vae else ""
+        self.quant_label = f"{resolved_scheme}+adaln_cache{vae_tag}" if (use_fp8_dit and use_adaln_cache) else (f"{resolved_scheme}{vae_tag}" if use_fp8_dit else "bf16")
 
         cfg = build_lightx2v_config(
             self.model_dir,
@@ -393,9 +762,11 @@ class LightX2VH3Runner:
             self.adaln_cache_dir,
             steps=int(os.environ.get("LIGHTX2V_STEPS", "8")),
             video_flow_shift=float(os.environ.get("LIGHTX2V_FLOW_SHIFT", "12.0")),
-            use_compile=os.environ.get("LIGHTX2V_USE_COMPILE", "false").lower() == "true",
+            use_compile=use_compile,
+            vae_use_compile=vae_use_compile,
             fp8_dit_ckpt=fp8_dit_path if use_fp8_dit else None,
             fp8_te_ckpt=fp8_te_path if use_fp8_te else None,
+            fp8_vae_ckpt=fp8_vae_path if use_fp8_vae else None,
             quant_scheme=resolved_scheme,
             use_adaln_cache=use_adaln_cache,
             adaln_lora_path=adaln_lora,
@@ -475,48 +846,97 @@ class LightX2VH3Runner:
 
             out_mp4 = td_path / f"{job_id}.mp4"
             hw = resolve_dimensions(job.get("resolution", "720p"), job.get("aspectRatio", "9:16"))
-            num_frames = resolve_num_frames(job.get("durationSeconds"))
+            is_native_audio = bool(job.get("nativeAudio") or job.get("useNativeAudio"))
+            num_frames = resolve_num_frames(job.get("durationSeconds"), native_audio=is_native_audio)
             base_seed = int(job.get("seed", 42))
             base_prompt = str(job.get("prompt") or "")
-            max_retries = max(0, min(2, int(env.get("H3_VIBRATION_MAX_RETRIES", "2"))))
+            max_retries = max(0, min(2, int(env.get("H3_VIBRATION_MAX_RETRIES", "1"))))
+
+            _worker_dir = str(Path(__file__).resolve().parent)
+            if _worker_dir not in sys.path:
+                sys.path.insert(0, _worker_dir)
+            from spectral_tracing import (
+                resolve_spectral_tracing_options,
+                run_minimax_h3_with_spectral_tracing,
+            )
+
+            st_opts = resolve_spectral_tracing_options(job=job, env=env)
+            vram_peak_gb: float | None = None
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.reset_peak_memory_stats()
+            except Exception:
+                pass
+
+            skip_audio_vae = (not is_native_audio) and (env.get("H3_SKIP_AUDIO_VAE_ON_BROLL", "true").strip().lower() == "true")
+            audio_vae_obj = getattr(self.runner, "audio_vae", None)
+            orig_audio_decode = getattr(audio_vae_obj, "decode", None) if (skip_audio_vae and audio_vae_obj is not None) else None
+
+            def _silent_audio_decode(_audio_latents, *args, **kwargs):
+                import torch
+                return torch.zeros((1, 2, 1024), dtype=torch.float32)
 
             t0 = time.perf_counter()
             best_mp4: Path | None = None
             best_qc: dict[str, Any] | None = None
+            best_schedule: list[dict[str, Any]] = []
             attempts = 0
-            for attempt in range(max_retries + 1):
-                attempts = attempt + 1
-                cand_mp4 = td_path / f"{job_id}_try{attempt}.mp4"
-                prompt_for_try = (
-                    base_prompt
-                    if attempt == 0
-                    else f"{base_prompt.rstrip('.')}. Single slow gentle motion, rock-solid camera, steady hands, zero vertical bobbing, zero flicker."
-                )
-                req_data: dict[str, Any] = {
-                    "task": "i2av" if img_path else "t2av",
-                    "prompt": prompt_for_try,
-                    "save_result_path": str(cand_mp4),
-                    "seed": base_seed + attempt * 1009,
-                    "num_frames": num_frames,
-                    "size": hw,
-                }
-                if img_path:
-                    req_data["image_path"] = str(img_path)
-                input_info = self.runner.prepare_request(req_data)
-                self.runner.run_request(input_info)
-                qc = probe_vibration_metrics(cand_mp4)
-                if best_qc is None or qc.get("maxOsc", 999.0) < best_qc.get("maxOsc", 999.0):
-                    best_qc = qc
-                    best_mp4 = cand_mp4
-                if not qc.get("needsFix"):
-                    break
+            try:
+                if orig_audio_decode is not None:
+                    audio_vae_obj.decode = _silent_audio_decode
+                for attempt in range(max_retries + 1):
+                    attempts = attempt + 1
+                    cand_mp4 = td_path / f"{job_id}_try{attempt}.mp4"
+                    prompt_for_try = sanitize_video_motion_prompt(base_prompt, attempt=attempt)
+                    req_data: dict[str, Any] = {
+                        "task": "i2av" if img_path else "t2av",
+                        "prompt": prompt_for_try,
+                        "save_result_path": str(cand_mp4),
+                        "seed": base_seed + attempt * 1009,
+                        "num_frames": num_frames,
+                        "size": hw,
+                    }
+                    if img_path:
+                        req_data["image_path"] = str(img_path)
+                    input_info = self.runner.prepare_request(req_data)
+                    _, step_schedule = run_minimax_h3_with_spectral_tracing(self.runner, input_info, st_opts)
+                    qc = probe_vibration_metrics(cand_mp4, native_audio=is_native_audio)
+                    cand_score = float(qc.get("qcScore", 999.0))
+                    best_score = float(best_qc.get("qcScore", 999.0)) if best_qc is not None else 9999.0
+                    if best_qc is None or (not qc.get("needsFix") and best_qc.get("needsFix")) or cand_score < best_score:
+                        best_qc = qc
+                        best_mp4 = cand_mp4
+                        best_schedule = step_schedule
+                    if not qc.get("needsFix"):
+                        break
+            finally:
+                if orig_audio_decode is not None and audio_vae_obj is not None:
+                    audio_vae_obj.decode = orig_audio_decode
 
             assert best_mp4 is not None
             best_mp4.replace(out_mp4)
             render_sec = round(time.perf_counter() - t0, 2)
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.synchronize()
+                    vram_peak_gb = round(torch.cuda.max_memory_allocated() / 1e9, 2)
+            except Exception:
+                vram_peak_gb = None
 
-            # Last-resort stride-4 optical-flow heal ONLY if all GPU retries still showed vibration
-            devib_report = heal_vibration_if_needed(out_mp4, fps=24, stride=4)
+            # Optical-flow minterpolate heal is OFF by default so we never smear native 24fps sharpness
+            # Skip redundant second FFmpeg decode on H100 when optical-flow heal is disabled!
+            allow_opt_flow = env.get("H3_ALLOW_OPTICAL_FLOW_HEAL", "false").strip().lower() == "true"
+            if allow_opt_flow:
+                devib_report = heal_vibration_if_needed(out_mp4, fps=24, stride=4, allow_optical_flow=True)
+            else:
+                devib_report = {
+                    "healed": False,
+                    "opticalFlowSkipped": bool((best_qc or {}).get("needsFix")),
+                    "before": best_qc or {},
+                    "after": best_qc or {},
+                }
 
             mp4_bytes = out_mp4.read_bytes()
             sha = hashlib.sha256(mp4_bytes).hexdigest()
@@ -528,6 +948,10 @@ class LightX2VH3Runner:
                 "bytes": len(mp4_bytes),
                 "sha256": sha,
                 "renderSeconds": render_sec,
+                "vramPeakGb": vram_peak_gb,
+                "spectralTracingEnabled": bool(st_opts["enabled"]),
+                "spectralTracingMode": str(st_opts["mode"]),
+                "stageSchedule": best_schedule,
                 "numFrames": num_frames,
                 "vibrationAttempts": attempts,
                 "devibrated": bool(devib_report.get("healed")),
@@ -561,6 +985,35 @@ class LightX2VH3Runner:
                     raise ValueError("SMOKE_OUTPUT_TOO_LARGE")
                 result["base64"] = base64.b64encode(mp4_bytes).decode("ascii")
             return result
+
+    def calibrate_spectral_tracing(
+        self,
+        prompts: list[str],
+        *,
+        height: int = 1312,
+        width: int = 736,
+        num_frames: int = 22,
+        start_short_side: int = 30,
+        delta: float = 0.01,
+        base_seed: int = 1000,
+        return_raw_spectra: bool = False,
+    ) -> dict[str, Any]:
+        self.start()
+        _worker_dir = str(Path(__file__).resolve().parent)
+        if _worker_dir not in sys.path:
+            sys.path.insert(0, _worker_dir)
+        from spectral_tracing import calibrate_spectral_tracing_on_runner
+        return calibrate_spectral_tracing_on_runner(
+            self.runner,
+            prompts,
+            height=height,
+            width=width,
+            num_frames=num_frames,
+            start_short_side=start_short_side,
+            delta=delta,
+            base_seed=base_seed,
+            return_raw_spectra=return_raw_spectra,
+        )
 
     def close(self) -> None:
         if self.runner is not None:

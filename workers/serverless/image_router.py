@@ -678,7 +678,7 @@ def call_nano_banana(
             f"?key={urllib.parse.quote(gemini_api_key)}"
         )
         image_config: dict[str, Any] = {"aspectRatio": aspect_ratio}
-        if "3.1" in model:
+        if "3.1" in model or "nano-banana-3" in model:
             image_config["imageSize"] = "2K" if str(resolution).upper() == "2K" else "1K"
 
         body = {

@@ -73,12 +73,13 @@ export async function postStudioChat(context){try{
   return {edit:publicRow(done)};
  }catch(e){await rpc(db,'studio_chat_commit',{p_user:user.id,p_action:'fail',p_id:b.requestId,p_project:b.projectId,p_data:{message:errors[Object.keys(errors).find(k=>k===e.code||k===e.message)]?.[1]||'No se aplicó el cambio. Recupera el proyecto antes de continuar.',code:e.code||'CHAT_PROVIDER'}}).catch(()=>{});throw e.code?e:Object.assign(e,{code:errors[e.message]?e.message:'CHAT_PROVIDER'});}};
  if(!context.request.headers.get('accept')?.includes('text/event-stream'))return json(await execute());
- const encoder=new TextEncoder();let disconnected=false;
+ const encoder=new TextEncoder();let disconnected=false,heartbeat=null;
  const stream=new ReadableStream({start(controller){
   const emit=event=>{if(!disconnected)try{controller.enqueue(encoder.encode('data: '+JSON.stringify(event)+'\n\n'));}catch{disconnected=true;}};
   emit({type:'started'});
-  const work=(async()=>{try{emit({type:'done',result:await execute(emit)});}catch(e){const response=error(e);emit({type:'error',...await response.json()});}finally{if(!disconnected)try{controller.close();}catch{}}})();
+  heartbeat=setInterval(()=>{if(!disconnected)try{controller.enqueue(encoder.encode(': heartbeat\n\n'));}catch{disconnected=true;}},15000);
+  const work=(async()=>{try{emit({type:'done',result:await execute(emit)});}catch(e){const response=error(e);emit({type:'error',...await response.json()});}finally{clearInterval(heartbeat);heartbeat=null;if(!disconnected)try{controller.close();}catch{}}})();
   context.waitUntil?.(work);
- },cancel(){disconnected=true;}});
+ },cancel(){disconnected=true;clearInterval(heartbeat);heartbeat=null;}});
  return new Response(stream,{headers:{'content-type':'text/event-stream; charset=utf-8','cache-control':'no-store, no-transform','x-accel-buffering':'no'}});
 }catch(e){return error(e);}}

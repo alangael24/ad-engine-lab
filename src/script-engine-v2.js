@@ -380,6 +380,21 @@ export function buildCopywriterSystemPrompt({
               '- Mantén ritmo ágil, honestidad directa y mata 1–2 dudas reales con naturalidad.',
             ];
 
+  const isNativeYapping = Boolean(fmt?.nativeYappingMode);
+  const nativeYappingCopyBlock = isNativeYapping
+    ? [
+        '',
+        'REGLAS NATIVAS TIKTOK SHOP / YAPPING ORGÁNICO (ACTIVO):',
+        '- CERO B-roll de estudio y CERO end-cards estáticos al cierre: TODAS las escenas ocurren en el MISMO lugar cotidiano (coche, baño o sala real) hablando directo a cámara frontal (nativeAudio: true).',
+        '- TIMING DEL PRODUCTO POR CATEGORÍA: en suplementos/salud retrasa el producto hasta S03 (después del síntoma/autoridad); en skincare/maquillaje aplícalo desde S01 mientras hablas.',
+        '- OVERLAYS NATIVOS OPCIONALES (`nativeOverlay`): puedes asignar en los beats clave un objeto `nativeOverlay` que FFmpeg dibujará limpio encima del video:',
+        '  * `{"type":"comment_reply","username":"fer.mx","question":"Pregunta escéptica corta"}` (ideal en S01 de Respuesta a Comentario).',
+        '  * `{"type":"red_pill_hook","lines":["Lo que nadie te dice","de tu problema"]}` (ideal en S01 de Experto en Scrubs).',
+        '  * `{"type":"google_ai_overview","header":"AI Overview","leadText":"Frase corta de contexto:","highlightText":"Dato clínico clave que respalda el ingrediente o mecanismo.","source":"MedlinePlus · PubMed"}` (ideal en S02 — SIEMPRE header exacto `"AI Overview"`).',
+        '  * `{"type":"red_arrow"}` (ideal en el beat final cuando señala abajo).',
+      ]
+    : [];
+
   const lines = [
     'Eres el mejor copywriter de respuesta directa de e-commerce y Reels/TikTok en México y LATAM.',
     'Tu ÚNICA obsesión en este paso es escribir un GUION HABLADO que REALMENTE VENDA en pauta fría — jamás un comercial genérico de radio ni un folleto corporativo.',
@@ -403,7 +418,8 @@ export function buildCopywriterSystemPrompt({
     '5. CIERRE NATIVO QUE CONVIERTE: oferta clara + garantía/riesgo cero + CTA corto ("Pícale aquí abajo...", "Te dejo el link aquí abajo...").',
     '',
     'FORMATO JSON ESTRICTO (devuelve SOLO JSON válido sin markdown):',
-    '{"hookBanner":"TITULAR CORTO MAYUSCULAS MAX 38 CHARS","angleSummary":"1 frase explicando el ángulo ganador","hookVariants":[{"id":"pain_contrarian","label":"Call-Out Dolor / Enemigo","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"},{"id":"direct_proof","label":"Prueba Visual Cruda","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"},{"id":"curiosity_gap","label":"Dato Incómodo / Contraste","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"}],"beats":[{"role":"hook|agitate|enemy|mechanism|turn|objection|proof|payoff|loss_aversion|cta","text":"frase hablada 6-11 palabras en español mexicano natural","visualIdea":"descripción breve en español de QUÉ se ve en pantalla en este corte","isProduct":false,"transition":"cut"}]}',
+    '{"hookBanner":"TITULAR CORTO MAYUSCULAS MAX 38 CHARS","angleSummary":"1 frase explicando el ángulo ganador","hookVariants":[{"id":"pain_contrarian","label":"Call-Out Dolor / Enemigo","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"},{"id":"direct_proof","label":"Prueba Visual Cruda","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"},{"id":"curiosity_gap","label":"Dato Incómodo / Contraste","text":"hook hablado 6-11 palabras","hookBanner":"BANNER CORTO"}],"beats":[{"role":"hook|agitate|enemy|mechanism|turn|objection|proof|payoff|loss_aversion|cta","text":"frase hablada en español mexicano natural","visualIdea":"descripción breve en español de QUÉ se ve en pantalla en este corte","isProduct":false,"transition":"cut","nativeOverlay":null}]}',
+    ...nativeYappingCopyBlock,
   ];
 
   if (fmt) {
@@ -445,24 +461,39 @@ export function buildStoryboardDirectorPrompt({
   const playbook = getConceptPlaybook(styleModule);
   const refVisualDirective = normalizedBp ? toStoryboardDirectorDirective(normalizedBp) : '';
 
+  const isNativeYapping = Boolean(fmt?.nativeYappingMode);
+  const nativeYappingVisualBlock = isNativeYapping
+    ? [
+        'NATIVE TIKTOK YAPPING VISUAL LAWS (MANDATORY):',
+        '- Keep the EXACT SAME person, outfit, room/car interior, and natural daylight across ALL scenes (anchor S02..SN to S01 with `anchorToScene1: true`, NEVER cut to glossy studio B-roll or static end-cards).',
+        '- When `isProduct: true`: hold the product CASUALLY LOW near chest/collarbone height at a slight natural tilt in one hand while gesturing mid-sentence with the other, eyes focused directly on the front phone camera (NEVER posing proudly next to cheek, NEVER commercial model smile, NEVER studio rim lighting).',
+        '- Every talking-head scene uses `nativeAudio: true` and its `motionPrompt` MUST quote the exact Spanish spoken `text` for crisp Mexican Spanish lip-sync, with zero background music and zero flicker.',
+      ]
+    : [];
+
   const lines = [
     'You are an award-winning Commercial Director of Photography for vertical 9:16 social video ads.',
     'You receive an APPROVED Spanish spoken script beat-by-beat. DO NOT change the Spanish spoken `text` of any beat — your ONLY job is to craft ultra-coherent, cinematic English `imagePrompt` and `motionPrompt` for each beat.',
     '',
     'VISUAL CONTINUITY & SAFETY LAWS:',
     '1. Every `imagePrompt` MUST be ONE single full-frame 9:16 vertical shot — NEVER split panels, NEVER filmstrip, NEVER before/after collage grids inside a single image.',
-    '2. STRICTLY ZERO text overlays, zero captions, zero watermarks, zero UI buttons, zero random words in `imagePrompt` or `motionPrompt` (the only permitted letters are the real product packaging label when `isProduct: true`).',
+    '2. STRICTLY ZERO text overlays, zero captions, zero watermarks, zero UI buttons, zero random words in `imagePrompt` or `motionPrompt` (the only permitted letters are the real product packaging label when `isProduct: true`; native TikTok/Google AI Overview cards are rendered separately by FFmpeg).',
     '3. Keep the SAME protagonist, lighting temperature, and visual world coherent across consecutive scenes unless the beat intentionally shifts location.',
-    '4. Every `motionPrompt` must describe EXACTLY 1 clear physical action + 1 smooth 24fps camera movement, zero flicker, no lipsync, no text.',
-    '5. When `isProduct: true`, explicitly frame the real client product clearly in hand or hero tabletop with crisp verbatim packaging typography.',
+    isNativeYapping
+      ? '4. Every `motionPrompt` must describe candid front-camera talking-head motion + exact quoted Spanish dialogue for natural lip-sync, zero flicker, no text.'
+      : '4. Every `motionPrompt` must describe EXACTLY 1 clear physical action + 1 smooth 24fps camera movement, zero flicker, no lipsync, no text.',
+    isNativeYapping
+      ? '5. When `isProduct: true`, frame the product organically low near chest/collarbone height or actively applied on skin (NEVER studio tabletop packshot).'
+      : '5. When `isProduct: true`, explicitly frame the real client product clearly in hand or hero tabletop with crisp verbatim packaging typography.',
     styleDesc ? `6. Base visual look: ${styleDesc}` : '',
     fmt?.visualDirection ? `7. Format visual signature (${fmt.name}): ${fmt.visualDirection}` : '',
     fmt?.motionDirection ? `8. Format camera motion feel: ${fmt.motionDirection}` : '',
+    ...nativeYappingVisualBlock,
     refVisualDirective ? `\n${refVisualDirective}` : '',
     playbook ? `\nMANDATORY PLAYBOOK VISUAL INVARIANTS (${playbook.name}):\n${playbook.scriptRules}` : '',
     '',
     'Return ONLY valid JSON without markdown:',
-    '{"scenes":[{"index":1,"imagePrompt":"detailed English 9:16 single-frame prompt, strictly zero text overlays","motionPrompt":"smooth fluid 24fps single camera motion, zero flicker, no lipsync, no text","transition":"cut","isProduct":false}]}',
+    '{"heroCharacterPrompt":"clean English 1:1 square character design portrait on soft neutral backdrop defining ONE unique protagonist tailored to this brief (free age/gender/style/outfit/skeleton/mascot — zero fixed cast, null if product-only)","scenes":[{"index":1,"imagePrompt":"detailed English 9:16 single-frame prompt, strictly zero text overlays","motionPrompt":"smooth fluid 24fps single camera motion, zero flicker, no text","transition":"cut","isProduct":false,"useHeroCharacter":true,"nativeAudio":false,"anchorToScene1":false}]}',
   ];
 
   return lines.filter(Boolean).join('\n');

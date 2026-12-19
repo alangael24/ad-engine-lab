@@ -14,6 +14,7 @@
   fbq.loaded = true;
   fbq.version = "2.0";
   fbq.queue = [];
+  // Load immediately so _fbp/_fbc cookies and InitiateCheckout are captured before checkout redirects.
   const loadRemotePixel = () => {
     if (document.querySelector(`script[src="${source}"]`)) return;
     const script = document.createElement(tagName);
@@ -21,17 +22,7 @@
     script.src = source;
     document.head.appendChild(script);
   };
-
-  const scheduleRemotePixel = () => {
-    if ("requestIdleCallback" in window) {
-      window.requestIdleCallback(loadRemotePixel, { timeout: 2500 });
-    } else {
-      window.setTimeout(loadRemotePixel, 1000);
-    }
-  };
-
-  if (document.readyState === "complete") scheduleRemotePixel();
-  else window.addEventListener("load", scheduleRemotePixel, { once: true });
+  loadRemotePixel();
 })(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
 
 // Manual events only: the gift forms contain personal stories and photo labels.

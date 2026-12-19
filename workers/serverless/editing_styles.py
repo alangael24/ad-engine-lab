@@ -26,6 +26,8 @@ VALID_COLOR_LOOKS = (
     "high_contrast_punch",
     "clean_clinical",
     "dark_luxury",
+    "podcast_8k_look",
+    "neutral_crisp_8k",
 )
 VALID_MUSIC_ENERGIES = ("none", "ambient", "upbeat", "dramatic")
 
@@ -37,13 +39,13 @@ EDITING_STYLE_PRESETS: dict[str, dict[str, Any]] = {
         "name": "Hormozi / Viral Pop",
         "subtitleStyle": {
             "styleId": "hormozi_bold",
-            "font": "DejaVu Sans",
-            "fontSize": 52,
+            "font": "Montserrat Black",
+            "fontSize": 56,
             "primaryColor": "#FFFFFF",
             "highlightColor": "#FFE600",
             "outlineColor": "#000000",
             "boxOpacity": 0.0,
-            "position": "middle",
+            "position": "bottom",
             "maxWordsPerChunk": 3,
             "uppercase": True,
             "animation": "pop",
@@ -56,11 +58,11 @@ EDITING_STYLE_PRESETS: dict[str, dict[str, Any]] = {
         "colorLook": "high_contrast_punch",
         "musicProfile": {
             "energy": "upbeat",
-            "duckingDb": -16,
+            "duckingDb": -18,
         },
         "hookTreatment": {
-            "hasTopBanner": False,
-            "bannerStyle": "none",
+            "hasTopBanner": True,
+            "bannerStyle": "bold_gold_bar",
             "opensWithFace": True,
             "opensWithProduct": False,
         },
@@ -70,16 +72,16 @@ EDITING_STYLE_PRESETS: dict[str, dict[str, Any]] = {
         "name": "TikTok UGC Nativo",
         "subtitleStyle": {
             "styleId": "tiktok_ugc_clean",
-            "font": "DejaVu Sans",
-            "fontSize": 38,
+            "font": "Montserrat ExtraBold",
+            "fontSize": 44,
             "primaryColor": "#FFFFFF",
-            "highlightColor": "#FFFFFF",
-            "outlineColor": "#111111",
-            "boxOpacity": 0.62,
+            "highlightColor": "#FFE600",
+            "outlineColor": "#0B0D12",
+            "boxOpacity": 0.72,
             "position": "bottom",
-            "maxWordsPerChunk": 5,
+            "maxWordsPerChunk": 4,
             "uppercase": False,
-            "animation": "none",
+            "animation": "pop",
         },
         "pacing": {
             "avgShotSeconds": 3.0,
@@ -312,8 +314,8 @@ _COLOR_LOOK_FILTERS: dict[str, str] = {
     # Zero extra CPU overhead when raw authentic iPhone footage is desired
     "natural_iphone": "",
     "warm_editorial": (
-        "eq=contrast=1.05:brightness=0.01:saturation=1.08:gamma=1.02,"
-        "colorbalance=rs=0.04:gs=0.01:bs=-0.04:rh=0.03:bh=-0.02"
+        "eq=contrast=1.05:brightness=0.0:saturation=1.05:gamma=0.99,"
+        "colorbalance=rs=0.015:gs=0.005:bs=-0.01"
     ),
     "high_contrast_punch": (
         "eq=contrast=1.14:brightness=0.01:saturation=1.18:gamma=0.98,"
@@ -327,6 +329,17 @@ _COLOR_LOOK_FILTERS: dict[str, str] = {
     "dark_luxury": (
         "eq=contrast=1.16:brightness=-0.04:saturation=0.88:gamma=0.94,"
         "colorbalance=rs=0.02:bs=-0.03:rm=-0.01:bm=0.02"
+    ),
+    "podcast_8k_look": (
+        "eq=contrast=1.10:brightness=-0.01:saturation=1.12:gamma=0.96,"
+        "colorbalance=rs=0.02:bs=-0.01:rm=0.01,"
+        "unsharp=5:5:0.60:3:3:0.0,"
+        "noise=alls=3:allf=t+u"
+    ),
+    "neutral_crisp_8k": (
+        "eq=contrast=1.08:brightness=-0.01:saturation=0.98:gamma=0.98,"
+        "unsharp=5:5:0.60:3:3:0.0,"
+        "noise=alls=2:allf=t+u"
     ),
 }
 
@@ -566,10 +579,13 @@ def build_styled_ass(
 
     # Scale font proportionally to width/720 and cap so glyphs never overflow usable_width
     raw_fs = round(sub["fontSize"] * (w / 720.0))
-    scaled_fs = max(18, min(raw_fs, round(usable_width / 8.5)))
+    min_mobile_fs = 36 if is_vertical else 26
+    scaled_fs = max(min_mobile_fs, min(raw_fs, round(usable_width / 7.8)))
 
-    font_name = _clean_font(sub["font"], "DejaVu Sans")
     uppercase = bool(sub["uppercase"])
+    font_name = _clean_font(sub["font"], "Montserrat ExtraBold")
+    if font_name.lower() in ("dejavu sans", "arial", "helvetica"):
+        font_name = "Montserrat Black" if uppercase else "Montserrat ExtraBold"
     max_words = _clamp_int(sub["maxWordsPerChunk"], 1, 8, 4)
     animation = _clean_enum(sub["animation"], VALID_ANIMATIONS, "none")
     position = _clean_enum(sub["position"], VALID_POSITIONS, "bottom")
@@ -592,8 +608,8 @@ def build_styled_ass(
         alignment = 2
         margin_v = round(h * (0.28 if is_vertical else 0.14))
 
-    is_thin = profile["presetId"] in _THIN_STYLES and not uppercase
-    bold_flag = 0 if is_thin else -1
+    is_thin = False
+    bold_flag = -1
 
     primary_ass = hex_to_ass_color(sub["primaryColor"], 1.0)
     highlight_ass = hex_to_ass_color(sub["highlightColor"], 1.0)
@@ -601,17 +617,17 @@ def build_styled_ass(
 
     if box_opacity > 0.05:
         border_style = 3
-        outline_width = max(8, round(scaled_fs * 0.24))
+        outline_width = max(10, round(scaled_fs * 0.28))
         shadow_depth = 0
         box_ass = hex_to_ass_color(sub["outlineColor"], box_opacity)
         style_outline_color = box_ass
         style_back_color = box_ass
     else:
         border_style = 1
-        outline_width = 2 if is_thin else max(3, round(scaled_fs * 0.09))
-        shadow_depth = 1 if is_thin else 2
+        outline_width = max(5, round(scaled_fs * 0.11))
+        shadow_depth = 3
         style_outline_color = outline_solid_ass
-        style_back_color = hex_to_ass_color("#000000", 0.5)
+        style_back_color = hex_to_ass_color("#000000", 0.72)
 
     # For native ASS \k karaoke, text starts in SecondaryColour and sweeps to PrimaryColour
     if animation == "karaoke":

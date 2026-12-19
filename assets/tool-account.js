@@ -13,6 +13,18 @@ async function applySession(next) {
   const current = ++revision;
   if (!next) { location.replace('/cuenta/'); return; }
   try {
+    const returnUrl = sessionStorage.getItem('creative-rush-return-url') || '';
+    if (returnUrl.startsWith('/gracias/')) {
+      sessionStorage.removeItem('creative-rush-return-url');
+      location.replace(returnUrl);
+      return;
+    }
+    if(sessionStorage.getItem('creative-rush-return')==='planes'){
+      sessionStorage.removeItem('creative-rush-return');
+      const sp=sessionStorage.getItem('creative-rush-selected-plan')||'';
+      location.replace(sp?`/planes/?plan=${encodeURIComponent(sp)}`:'/planes/');
+      return;
+    }
     if(sessionStorage.getItem('creative-rush-return')==='editor'){sessionStorage.removeItem('creative-rush-return');location.replace('/editor/');return;}
     if(sessionStorage.getItem('creative-rush-return')==='ads-sales-v1'){sessionStorage.removeItem('creative-rush-return');location.replace('/anuncios-lab/');return;}
     if(sessionStorage.getItem('creative-rush-return')==='creator-v1'){sessionStorage.removeItem('creative-rush-return');location.replace('/crear/');return;}

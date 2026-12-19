@@ -1,8 +1,8 @@
 // Only commercial metadata belongs in advertising events. Never pass the brief,
 // photos, names, email, or private portal access token to this module.
 const offers = {
-  gift_60: { content_name: 'CreativeRush Regalos — 1 minuto', value: 299 },
-  gift_120: { content_name: 'CreativeRush Regalos — 2 minutos', value: 499 },
+  gift_60: { content_name: 'CreativeRush Regalos — 1 minuto', value: 200 },
+  gift_120: { content_name: 'CreativeRush Regalos — 2 minutos', value: 300 },
 };
 export function giftEventData(plan) {
   return Object.hasOwn(offers,plan) ? { ...offers[plan], currency: 'MXN', content_category: 'regalos', content_ids: [plan], content_type: 'product', num_items: 1 } : null;
@@ -10,7 +10,8 @@ export function giftEventData(plan) {
 export function trackGiftCheckout(plan, url, win = window) {
   try {
     const target = new URL(url), data = giftEventData(plan);
-    if (!data || !['buy.stripe.com','checkout.stripe.com'].includes(target.hostname) || target.protocol !== 'https:' || target.pathname.startsWith('/test_')) return;
+    const allowedHosts = ['buy.stripe.com', 'checkout.stripe.com', 'www.mercadopago.com.mx', 'www.mercadopago.com'];
+    if (!data || !allowedHosts.includes(target.hostname) || target.protocol !== 'https:' || target.pathname.startsWith('/test_')) return;
     win.fbq?.('track', 'InitiateCheckout', data);
   } catch { /* Tracking must never prevent payment. */ }
 }

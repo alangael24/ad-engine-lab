@@ -1,1 +1,1 @@
-export {getGiftAdmin as onRequestGet} from '../../src/gift-admin.js';
+export {getGiftAdmin as onRequestGet,postGiftAdmin as onRequestPost} from '../../src/gift-admin.js';

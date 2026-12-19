@@ -78,7 +78,10 @@ for (const entry of staticEntries) {
     recursive: true,
     filter: (source) =>
       !source.endsWith(".DS_Store") &&
-      !source.startsWith(resolve(root, "videos", "edit")),
+      !source.startsWith(resolve(root, "videos", "edit")) &&
+      source !== resolve(root, "assets", "production-workflow.js") &&
+      source !== resolve(root, "assets", "model-routing.js") &&
+      source !== resolve(root, "assets", "chat-model.js"),
   });
 }
 
