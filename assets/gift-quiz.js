@@ -1,5 +1,5 @@
 import { giftBriefMissing } from './gift-brief.js';
-import { loadGiftPhotos, saveGiftPhotos } from './gift-photo-store.js';
+import { loadGiftPhotos, saveGiftPhotos } from './gift-photo-draft.js';
 import { guestAvailable, guestRequest, rememberPortal, saveGuest, storedGuest } from './gift-guest-client.js';
 import { trackGiftCheckout, trackGiftView } from './gift-tracking.js';
 
