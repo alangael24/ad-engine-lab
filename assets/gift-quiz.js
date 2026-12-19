@@ -20,8 +20,8 @@ const ALLOWED_HOSTS = new Set([
 ]);
 
 const PLAN_META = {
-  gift_120: { amount: 300, label: 'Nuestra historia · 2 minutos', btn: 'Desbloquear mi película · $300 MXN →' },
-  gift_60: { amount: 200, label: 'Un recuerdo especial · 1 minuto', btn: 'Desbloquear mi película · $200 MXN →' },
+  gift_120: { amount: 500, label: 'Nuestra historia · 2 minutos', btn: 'Desbloquear mi película · $500 MXN →' },
+  gift_60: { amount: 300, label: 'Un recuerdo especial · 1 minuto', btn: 'Desbloquear mi película · $300 MXN →' },
 };
 
 const MEMORY_PHOTO_TAGS = ['Viaje', 'Cita', 'Celebración', 'Día juntos'];
@@ -979,7 +979,7 @@ $('#reveal-checkout-form').addEventListener('submit', async (e) => {
   const missing = giftBriefMissing(nextFields, selectedPlan);
   if (missing.includes('memory2')) {
     $('#reveal-memory2-box').hidden = false;
-    showError('#checkout-error', 'Agrega un segundo recuerdo distinto para la película de 2 minutos, o elige la opción de 1 minuto ($200 MXN).');
+    showError('#checkout-error', 'Agrega un segundo recuerdo distinto para la película de 2 minutos, o elige la opción de 1 minuto ($300 MXN).');
     $('#reveal-memory2').focus();
     return;
   }

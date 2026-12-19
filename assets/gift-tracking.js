@@ -1,8 +1,8 @@
 // Only commercial metadata belongs in advertising events. Never pass the brief,
 // photos, names, email, or private portal access token to this module.
 const offers = {
-  gift_60: { content_name: 'CreativeRush Regalos — 1 minuto', value: 200 },
-  gift_120: { content_name: 'CreativeRush Regalos — 2 minutos', value: 300 },
+  gift_60: { content_name: 'CreativeRush Regalos — 1 minuto', value: 300 },
+  gift_120: { content_name: 'CreativeRush Regalos — 2 minutos', value: 500 },
 };
 export function giftEventData(plan) {
   return Object.hasOwn(offers,plan) ? { ...offers[plan], currency: 'MXN', content_category: 'regalos', content_ids: [plan], content_type: 'product', num_items: 1 } : null;

@@ -19,7 +19,7 @@ async function refresh(){clearTimeout(timer);try{
  $('#order-script').hidden=!order.script;$('#order-script').textContent=order.script;$('#order-review').hidden=order.status!=='script_ready';
  $('#order-balance').textContent=!access&&order.status==='script_ready'?`Tienes ${r.seconds.available} segundos disponibles. Al aprobar se reservan ${order.targetSeconds}.`:'';
  needsPayment=['received','script_ready'].includes(order.status)&&r.seconds.available<order.targetSeconds;
- $('#order-buy').hidden=!needsPayment;$('#order-buy').textContent=order.targetSeconds===120?'Comprar película de 2 minutos · $300 MXN':'Comprar película de 1 minuto · $200 MXN';
+ $('#order-buy').hidden=!needsPayment;$('#order-buy').textContent=order.targetSeconds===120?'Comprar película de 2 minutos · $500 MXN':'Comprar película de 1 minuto · $300 MXN';
  $('#order-buy').href='/regalos/checkout/?id='+encodeURIComponent(order.id);
  $('#order-buy').removeAttribute('target');
  $('#order-approve').disabled=needsPayment;$('#order-download').hidden=order.status!=='ready';
