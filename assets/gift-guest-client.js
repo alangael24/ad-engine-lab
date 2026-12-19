@@ -6,6 +6,7 @@ export async function guestRequest(path,{token,body,method='GET',file}={}){
 }
 export async function guestAvailable(){try{return Boolean((await guestRequest('/api/gift-guest?config=1')).enabled);}catch{return false;}}
 export function storedGuest(){try{return JSON.parse(sessionStorage.getItem(KEY));}catch{return null;}}
+export function storeGuestSession(draft){if(draft?.id&&draft?.token)sessionStorage.setItem(KEY,JSON.stringify(draft));}
 const save=p=>sessionStorage.setItem(KEY,JSON.stringify(p));
 async function hash(file){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');}
 export async function saveGuest(fields,photos,status){

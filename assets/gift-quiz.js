@@ -1,6 +1,6 @@
 import { giftBriefMissing } from './gift-brief.js';
 import { loadGiftPhotos, saveGiftPhotos } from './gift-photo-draft.js';
-import { guestAvailable, guestRequest, rememberPortal, saveGuest, storedGuest } from './gift-guest-client.js';
+import { guestAvailable, guestRequest, rememberPortal, saveGuest, storeGuestSession, storedGuest } from './gift-guest-client.js';
 import { giftEventData, trackGiftCheckout } from './gift-tracking.js';
 
 const $ = (s) => document.querySelector(s);
@@ -1100,9 +1100,16 @@ async function hydrate() {
     paintPhotosUI();
   }
 
-  // If returning to ?draft=<id> (e.g. cancelled Mercado Pago), restore ready preview directly!
+  // If returning to ?draft=<id> (e.g. cancelled Mercado Pago or WhatsApp #resume=<token>), restore ready preview directly!
   const urlDraftId = params.get('draft');
-  const guest = storedGuest();
+  const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const resumeToken = hashParams.get('resume') || '';
+  let guest = storedGuest();
+  if (urlDraftId && /^[a-f0-9]{64}$/i.test(resumeToken)) {
+    guest = { id: urlDraftId, token: resumeToken.toLowerCase(), fields: {} };
+    storeGuestSession(guest);
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+  }
   if (urlDraftId && guest?.id === urlDraftId && guest?.token) {
     try {
       const preview = await guestRequest(`/api/gift-guest?draft=${guest.id}&preview=1`, { token: guest.token });
