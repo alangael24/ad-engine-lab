@@ -667,8 +667,8 @@ async function runPreviewGeneration({ skipPhotos = false } = {}) {
     history.replaceState(null, '', `?draft=${draft.id}`);
 
     setMilestones(1);
-    stepTimer1 = setTimeout(() => setMilestones(2), 3200);
-    stepTimer2 = setTimeout(() => setMilestones(3), 18000);
+    stepTimer1 = setTimeout(() => setMilestones(2), 2200);
+    stepTimer2 = setTimeout(() => setMilestones(3), 7500);
 
     const preview = await guestRequest(`/api/gift-guest?draft=${draft.id}&preview=1`, {
       token: draft.token,

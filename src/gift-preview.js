@@ -282,8 +282,12 @@ export async function generatePosterImage(env, posterPrompt, referenceImages = [
       },
     });
   }
+  const hasMemoryPhotos = referenceImages.some((r) => String(r.label || '').toLowerCase().includes('recuerdo real'));
+  const refList = referenceImages.map((r, i) => `photo ${i + 1}: ${cleanText(r.label || 'protagonist', 60)}`).join('; ');
   const identityHint = referenceImages.length
-    ? `Use the first ${referenceImages.length} attached reference photo(s) (${referenceImages.map((r, i) => `photo ${i + 1}: ${cleanText(r.label || 'protagonist', 60)}`).join('; ')}) ONLY to faithfully preserve their faces, hairstyles, glasses, ages, skin tones, and outfits translated into stylized Pixar Turning Red / Luca 3D characters — DO NOT copy the selfie pose or framing; instead place them in a fresh, natural, full-bleed cinematic movie scene filling 100% of the vertical 3:4 frame with ZERO borders or white margins. `
+    ? hasMemoryPhotos
+      ? `Use the attached reference photos (${refList}) so that the protagonists' faces, hairstyles, glasses, ages, and skin tones come faithfully from the main face photo, while drawing the cinematic Pixar Turning Red / Luca 3D scene setting, outfits, and heartwarming moment from the attached 'Recuerdo real' memory photo(s) — reimagine them in a natural, full-bleed 3:4 movie frame filling 100% of the vertical canvas with ZERO borders or white margins. `
+      : `Use the first ${referenceImages.length} attached reference photo(s) (${refList}) ONLY to faithfully preserve their faces, hairstyles, glasses, ages, skin tones, and outfits translated into stylized Pixar Turning Red / Luca 3D characters — DO NOT copy the selfie pose or framing; instead place them in a fresh, natural, full-bleed cinematic movie scene filling 100% of the vertical 3:4 frame with ZERO borders or white margins. `
     : '';
   const anchorClause = anchorB64
     ? 'Match the EXACT 3D stylized cartoon proportions (chunky 1:3.8 head-to-body ratio, matte clay-soft skin shading, rounded noses and sculpted hair style) of the final reference style lineup image (do NOT include extra people from the style lineup). '
