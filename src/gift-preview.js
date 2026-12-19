@@ -16,14 +16,13 @@ export function usesGeminiWebPoster(env = {}) {
 }
 
 const PIXAR_POSTER_STYLE_GUARD =
-  'Full-bleed edge-to-edge vertical 3:4 cinematic still frame from a modern Pixar Turning Red / Luca 3D animated feature film, ' +
-  'filling 100% of the image canvas from corner to corner. Chunky stylized cartoon proportions ' +
-  '(1:3.8 head-to-body ratio, soft bulbous rounded nose, plump rosy matte cheeks, warm rounded bean-shaped mouth, ' +
-  'naturally proportioned expressive eyes — NOT oversized anime eyes, chunky sculpted matte hair, soft rounded cartoon hands ' +
-  'with five natural fingers, matte tactile woven fabric). Soft diffused natural global illumination with clean matte subsurface skin shading. ' +
-  'STRICTLY FULL-BLEED ARTWORK: ZERO white borders, ZERO margins, ZERO matte frames, ZERO polaroid frames, ZERO letterbox bars, ' +
-  'NO orange neon glow, NO harsh golden-hour bloom, NO glossy plastic skin, NO photorealistic pores, ' +
-  'NO text, NO letters, NO title typography, NO words, NO logos, NO watermarks, NO split screen.';
+  'Full-bleed edge-to-edge vertical 3:4 high-likeness modern Disney/Pixar 3D animated theatrical movie poster ' +
+  '(Encanto / Coco / Tangled feature-film CGI aesthetic — NOT chibi, NOT Turning Red bulbous-nose caricature), ' +
+  'filling 100% of the image canvas from corner to corner. Natural realistic stylized feature-film proportions ' +
+  '(approx 1:5.5-1:6 head-to-body ratio, authentic facial structure, expressive sparkling eyes — NOT anime, ' +
+  'polished Pixar/Disney 3D CGI skin shading, fine sculpted hair strands, tactile woven fabrics and jewelry). ' +
+  'STRICTLY FULL-BLEED ARTWORK: ZERO white borders, ZERO margins, ZERO polaroid frames, ZERO letterbox bars, ' +
+  'ZERO studio logos, ZERO watermarks, ZERO split screen.';
 
 let cachedStyleAnchorB64 = null;
 
@@ -95,6 +94,28 @@ function mimeToExt(mime) {
   return 'png';
 }
 
+export function buildPosterTitleSpec(fields = {}, movieTitle = '', tagline = '') {
+  const recipient = titleCaseName(fields.recipient || '', 40);
+  const additional = titleCaseName(fields.additionalNames || fields.names || '', 60);
+  const rawMovieTitle = cleanText(movieTitle || '', 120);
+  let mainTitle = '';
+  if (recipient && additional && !/[,;]|\by\b/i.test(additional) && `${recipient} & ${additional}`.length <= 26) {
+    mainTitle = `${recipient} & ${additional}`;
+  } else if (rawMovieTitle && rawMovieTitle.length <= 34) {
+    mainTitle = rawMovieTitle;
+  } else if (recipient && `La historia de ${recipient}`.length <= 34) {
+    mainTitle = `La historia de ${recipient}`;
+  } else {
+    mainTitle = 'Nuestra Historia';
+  }
+  const rawTag = cleanText(tagline || '', 120);
+  const subtitle =
+    rawTag && rawTag.length >= 10 && rawTag.length <= 44
+      ? rawTag
+      : 'Algunas historias parecen película';
+  return { mainTitle, subtitle };
+}
+
 export function buildFallbackPreviewCopy(fields = {}) {
   const recipient = titleCaseName(fields.recipient || 'alguien especial', 60) || 'Alguien Especial';
   const additional = titleCaseName(fields.additionalNames || fields.names || '', 80);
@@ -135,20 +156,19 @@ export function buildFallbackPreviewCopy(fields = {}) {
   );
 
   const moodHints = {
-    love: 'warm soft natural afternoon daylight, cozy heartfelt atmosphere, tender affectionate smiles',
-    gratitude: 'clean diffused natural daylight, heartfelt warm embrace and proud gentle smiles',
-    nostalgia: 'soft diffused late-afternoon natural light, warm nostalgic storybook atmosphere',
-    joy: 'bright clean natural daylight, laughing expressive faces, vibrant charming colors',
+    love: 'magical romantic twilight colonial plaza or terrace at dusk with warm hanging fairy lights, glowing floating lanterns, soft golden-violet sky and warm bokeh sparkles',
+    gratitude: 'warm sunlit colonial plaza at golden hour with blooming flowers, glowing lanterns, and heartfelt cinematic warmth',
+    nostalgia: 'dreamy golden-violet twilight town terrace with warm string lights, soft glowing windows, and gentle floating light particles',
+    joy: 'vibrant festive warm twilight plaza with glowing fairy lights, colorful warm bokeh lanterns, and joyful golden cinematic lighting',
   };
   const mood = moodHints[fields.emotion] || moodHints.love;
 
   const posterPrompt = [
-    `Full-bleed 3:4 vertical cinematic Pixar 3D movie still (NOT a framed poster, NO margins) featuring ${recipient}${additional ? ` and ${additional}` : ''}${relationLabel ? ` (${relationLabel})` : ''}.`,
+    `Medium-close waist-up theatrical movie poster framing featuring ${recipient}${additional ? ` and ${additional}` : ''}${relationLabel ? ` (${relationLabel})` : ''} standing close together side-by-side, looking straight toward the camera with warm, radiant, natural smiles.`,
     memory1
-      ? `Stage them naturally in a lively, heartwarming medium-wide cinema scene inspired strictly by this real memory: "${memory1}".`
-      : `Stage them together in a warm, heartwarming medium-wide cinema scene smiling naturally.`,
-    `Do NOT copy a selfie pose literally — direct them in an authentic cinematic movie moment with rich Pixar background depth extending all the way to all four edges.`,
-    `Occasion: ${occasionLabel}. Emotion: ${emotionLabel}. Atmosphere: ${mood}.`,
+      ? `Set them against a breathtaking magical cinematic background subtly inspired by this real memory: "${memory1}", with atmosphere: ${mood}.`
+      : `Set them against a breathtaking magical cinematic background: ${mood}.`,
+    `Leave clean balanced space in the bottom 20% for the integrated 3D theatrical movie title.`,
     PIXAR_POSTER_STYLE_GUARD,
   ]
     .filter(Boolean)
@@ -188,10 +208,10 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
     '- NO inventes hechos biográficos, fechas, hijos, bodas ni lugares que el cliente no mencionó.',
     '- NO menciones Navidad ni fechas festivas salvo que el cliente lo haya escrito explícitamente.',
     '- movieTitle: título cinematográfico emotivo en español con capitalización correcta en nombres propios (máx 42 caracteres, sin comillas).',
-    '- tagline: subtítulo breve para la película (máx 68 caracteres).',
+    '- tagline: subtítulo emotivo y corto para el póster de cine en español (máx 42 caracteres, ej. "Algunas historias parecen película").',
     '- synopsis: 2 frases cálidas en español describiendo cómo cobrará vida su historia conectando sus recuerdos reales (máx 230 caracteres).',
     '- openingBeat: 1 o 2 frases breves en primera persona (narración de apertura que dé escalofríos, máx 170 caracteres).',
-    '- posterPrompt: descripción detallada en INGLÉS de un fotograma cinematográfico vertical 3:4 FULL-BLEED (de borde a borde, SIN marcos ni bordes blancos, SIN usar la palabra "poster") estilo Pixar Turning Red / Luca que escenifique el recuerdo principal con una pose natural de película (NO copiar pose de selfie), entorno rico lleno de detalle, fiel al rostro, lentes y cabello de las fotos adjuntas, y SIN NINGÚN TEXTO ni letras.',
+    '- posterPrompt: descripción en INGLÉS de un escenario mágico y cinematográfico de fondo (estilo Disney/Pixar Encanto / Coco, atardecer cálido, luces colgantes, faroles o paisaje acorde al recuerdo real del cliente) donde los protagonistas están en plano medio (de la cintura hacia arriba) abrazados o juntos mirando directo a cámara con sonrisas radiantes, con espacio limpio en el 20% inferior para el título 3D.',
     '',
     `Destinatario: ${recipient}`,
     additional ? `Otros protagonistas: ${additional}` : '',
@@ -244,7 +264,7 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
       const synopsis = cleanText(parsed.synopsis || fallback.synopsis, 260);
       const openingBeat = cleanText(parsed.openingBeat || fallback.openingBeat, 195);
       let posterPrompt = cleanText(parsed.posterPrompt || fallback.posterPrompt, 900);
-      if (!posterPrompt.toLowerCase().includes('no text')) {
+      if (!posterPrompt.toLowerCase().includes('encanto')) {
         posterPrompt = `${posterPrompt} ${PIXAR_POSTER_STYLE_GUARD}`;
       }
       return { movieTitle, tagline, synopsis, openingBeat, posterPrompt };
@@ -279,7 +299,7 @@ export async function generatePosterImage(
   env,
   posterPrompt,
   referenceImages = [],
-  { fetchImpl = fetch, styleAnchorB64 = null, draftId = '' } = {},
+  { fetchImpl = fetch, draftId = '', posterTitle = '', posterSubtitle = '' } = {},
 ) {
   if (usesGeminiWebPoster(env)) throw Error('GIFT_PREVIEW_WEB_REQUIRES_QUEUE');
   const apiKey = String(env?.GEMINI_API_KEY || '').trim();
@@ -297,26 +317,22 @@ export async function generatePosterImage(
       },
     });
   }
-  const anchorB64 = styleAnchorB64 ?? (await loadStyleAnchorB64(env, { fetchImpl }));
-  if (anchorB64) {
-    parts.push({
-      inlineData: {
-        mimeType: 'image/jpeg',
-        data: anchorB64,
-      },
-    });
-  }
   const hasMemoryPhotos = referenceImages.some((r) => String(r.label || '').toLowerCase().includes('recuerdo real'));
   const refList = referenceImages.map((r, i) => `photo ${i + 1}: ${cleanText(r.label || 'protagonist', 60)}`).join('; ');
   const identityHint = referenceImages.length
     ? hasMemoryPhotos
-      ? `Use the attached reference photos (${refList}) so that the protagonists' faces, hairstyles, glasses, ages, and skin tones come faithfully from the main face photo, while drawing the cinematic Pixar Turning Red / Luca 3D scene setting, outfits, and heartwarming moment from the attached 'Recuerdo real' memory photo(s) — reimagine them in a natural, full-bleed 3:4 movie frame filling 100% of the vertical canvas with ZERO borders or white margins. `
-      : `Use the first ${referenceImages.length} attached reference photo(s) (${refList}) ONLY to faithfully preserve their faces, hairstyles, glasses, ages, skin tones, and outfits translated into stylized Pixar Turning Red / Luca 3D characters — DO NOT copy the selfie pose or framing; instead place them in a fresh, natural, full-bleed cinematic movie scene filling 100% of the vertical 3:4 frame with ZERO borders or white margins. `
+      ? `HIGHEST PRIORITY — MAXIMUM FACIAL LIKENESS: Study EVERY person in the main face reference photo (${refList}) carefully and preserve their EXACT recognizable real-world facial identity translated into polished modern Disney/Pixar 3D CGI feature-film characters (Encanto / Coco aesthetic, natural 1:5.5-1:6 proportions — NOT chibi, NOT bulbous-nose Turning Red caricature): preserve exact face shape, jawline, cheekbones, nose, eye shape, eyebrows, lips, smile, real age, body build, skin tone, hairstyle, glasses, hats, and jewelry. Draw the magical cinematic backdrop vibe from the attached 'Recuerdo real' memory photo(s). Use medium-close waist-up theatrical movie poster framing (keeping hats/hair uncropped) so faces are large, sharp, and immediately recognizable on mobile, with the protagonists looking straight toward the camera smiling warmly. `
+      : `HIGHEST PRIORITY — MAXIMUM FACIAL LIKENESS: Study EVERY person in the attached reference photo(s) (${refList}) carefully and preserve their EXACT recognizable real-world facial identity translated into polished modern Disney/Pixar 3D CGI feature-film characters (Encanto / Coco aesthetic, natural 1:5.5-1:6 proportions — NOT chibi, NOT bulbous-nose Turning Red caricature): preserve each person's exact face shape, jawline, cheekbones, nose bridge and tip, eye shape, eyebrow thickness and arch, lip fullness, smile expression, real age, body build, skin tone, hairstyle, hair color, and hairline, as well as their exact outfits, glasses, hats, jewelry, belts, and accessories from the photo. Place them in a natural affectionate medium-close waist-up theatrical movie poster pose (keeping hats/hair fully uncropped) so BOTH faces are large, sharp, and immediately recognizable at first glance on a mobile screen, looking straight toward the camera with warm radiant smiles. Replace the background cleanly. `
     : '';
-  const anchorClause = anchorB64
-    ? 'Match the EXACT 3D stylized cartoon proportions (chunky 1:3.8 head-to-body ratio, matte clay-soft skin shading, rounded noses and sculpted hair style) of the final reference style lineup image (do NOT include extra people from the style lineup). '
-    : '';
-  parts.push({ text: `${identityHint}${anchorClause}${posterPrompt}`.trim() });
+  const safeMainTitle = cleanText(posterTitle || 'Nuestra Historia', 34);
+  const safeSubTitle = cleanText(posterSubtitle || 'Algunas historias parecen película', 44);
+  const titleClause =
+    `INTEGRATED 3D THEATRICAL MOVIE TITLE TYPOGRAPHY (CRITICAL — spell EXACTLY as written in Spanish, preserving all accents): ` +
+    `Centered cleanly in the bottom 20% of the poster (without covering faces or chests), render sculpted warm creamy-gold 3D Disney/Pixar theatrical movie title lettering with deep warm burgundy-red 3D bevel extrusion and subtle magical golden glow: ` +
+    `Main title (large, bold): "${safeMainTitle}". ` +
+    `Subtitle directly underneath (smaller, crisp matching 3D lettering): "${safeSubTitle}". ` +
+    `No other text, no studio logos, no watermarks, no borders. `;
+  parts.push({ text: `${identityHint}${posterPrompt} ${titleClause}`.trim() });
 
   const errors = [];
   for (let i = 0; i < models.length; i += 1) {
@@ -554,7 +570,13 @@ export async function generateOrGetDraftPreview(db, env, draft, { fetchImpl = fe
     let mimeType = null;
 
     try {
-      const img = await generatePosterImage(env, copy.posterPrompt, referenceImages, { fetchImpl, draftId: draft.id });
+      const titleSpec = buildPosterTitleSpec(draft.fields || {}, copy.movieTitle, copy.tagline);
+      const img = await generatePosterImage(env, copy.posterPrompt, referenceImages, {
+        fetchImpl,
+        draftId: draft.id,
+        posterTitle: titleSpec.mainTitle,
+        posterSubtitle: titleSpec.subtitle,
+      });
       posterPath = `gift-guests/${draft.id}/preview-poster.${img.ext}`;
       const up = await db.storage
         .from('studio-media')

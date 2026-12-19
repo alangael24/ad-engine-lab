@@ -580,6 +580,7 @@ function showReveal(preview, fields) {
     ? `Para ${recipient} · ${memSummary} · Entrega automática en minutos`
     : `${memSummary} · Entrega automática en minutos`;
 
+  const posterCard = $('#poster-card');
   const posterImg = $('#poster-img');
   const miniThumb = $('#reveal-mini-thumb');
   const fallback = $('#poster-fallback');
@@ -589,10 +590,12 @@ function showReveal(preview, fields) {
     miniThumb.src = preview.posterUrl;
     miniThumb.hidden = false;
     fallback.hidden = true;
+    posterCard?.classList.add('movie-poster-card--clean');
   } else {
     posterImg.hidden = true;
     miniThumb.hidden = true;
     fallback.hidden = false;
+    posterCard?.classList.remove('movie-poster-card--clean');
   }
 
   if (params.get('payment') === 'failed') {
@@ -879,6 +882,10 @@ $('#gen-back-btn').addEventListener('click', () => {
 });
 $('#reveal-edit-story').addEventListener('click', () => {
   goStep(5);
+});
+$('#reveal-jump-cta')?.addEventListener('click', () => {
+  const target = $('#reveal-checkout-section');
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
 // Plan switcher on Reveal screen

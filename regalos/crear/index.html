@@ -246,20 +246,25 @@
       <!-- STEP 6: PHOTOS (FACE PHOTO + REAL MEMORY PHOTOS + AUTO-COMPRESSION) -->
       <section class="quiz-step quiz-step--card" data-quiz-panel="6" aria-labelledby="step6-title" hidden>
         <p class="eyebrow">PASO 7 DE 7 · ÚLTIMO PASO</p>
-        <h1 id="step6-title">De sus fotos nacen sus personajes y escenas 3D</h1>
-        <p class="quiz-lead">Sube 1 foto donde se vean claros sus rostros. Si tienes fotos de recuerdos juntos, súbelas para recrearlas en la película.</p>
+        <h1 id="step6-title">De una foto clara nacen sus rostros 3D idénticos</h1>
+        <p class="quiz-lead">La foto inicial es la clave del parecido: elige una donde se vean bien de frente. Opcionalmente puedes agregar fotos de recuerdos juntos.</p>
 
         <!-- SLOT 1: PRIMARY FACE PHOTO -->
         <div class="photo-section">
           <div class="photo-section-head">
-            <span class="quiz-chapter-badge">1 · FOTO PRINCIPAL DE SUS CARAS</span>
-            <span class="quiz-chapter-req">Recomendada</span>
+            <span class="quiz-chapter-badge">1 · FOTO FRONTAL DE SUS ROSTROS</span>
+            <span class="quiz-chapter-req">Clave del parecido</span>
+          </div>
+          <div class="photo-tips-row" aria-label="Consejos para mejor parecido">
+            <span class="photo-tip photo-tip--good">✓ De frente y con buena luz</span>
+            <span class="photo-tip photo-tip--good">✓ Rostros bien visibles</span>
+            <span class="photo-tip photo-tip--bad">✕ Sin lentes de sol ni muy lejos</span>
           </div>
           <div id="face-photo-slot"></div>
           <div class="quiz-upload-zone" id="face-upload-zone">
             <label class="quiz-upload-trigger" for="quiz-face-input">
               <span class="quiz-upload-icon" aria-hidden="true">📷</span>
-              <strong>Toca para elegir foto de sus rostros</strong>
+              <strong>Toca para elegir foto frontal de sus rostros</strong>
               <small>Acepta cualquier foto de celular · se optimiza sola</small>
             </label>
             <input id="quiz-face-input" type="file" accept="image/*">
@@ -329,13 +334,12 @@
     <!-- STEP 8: POSTER REVEAL + INTEGRATED CHECKOUT -->
     <section class="quiz-reveal" data-quiz-panel="8" aria-labelledby="reveal-heading" hidden>
       <header class="reveal-header">
-        <p class="eyebrow">TU VISTA PREVIA PERSONALIZADA ESTÁ LISTA</p>
+        <p class="eyebrow">TU PÓSTER PERSONALIZADO ESTÁ LISTO</p>
         <h1 id="reveal-heading">Así se verá su propia película.</h1>
-        <p class="quiz-lead">Si ya te emocionó el póster, imagina su cara cuando vea la película completa con narración y música.</p>
       </header>
 
       <div class="reveal-grid">
-        <!-- LEFT: THEATRICAL POSTER + SYNOPSIS -->
+        <!-- LEFT: THEATRICAL POSTER + IMMEDIATE MOBILE CTA + SYNOPSIS -->
         <div class="reveal-poster-col">
           <article class="movie-poster-card" id="poster-card">
             <div class="movie-poster-art-wrap">
@@ -356,6 +360,13 @@
             </div>
           </article>
 
+          <div class="reveal-quick-cta-wrap">
+            <button type="button" class="primary reveal-jump-cta" id="reveal-jump-cta">
+              ✨ Darle vida a mi película · desde $200 MXN ↓
+            </button>
+            <p class="reveal-hd-perk">✓ Incluye descarga de este póster en HD gratis con tu película</p>
+          </div>
+
           <div class="reveal-teaser-box">
             <span class="note-label">ASÍ PODRÍA EMPEZAR SU PELÍCULA</span>
             <blockquote id="reveal-opening-beat">«Hay recuerdos que merecen su propia película.»</blockquote>
@@ -365,7 +376,7 @@
         </div>
 
         <!-- RIGHT: INTEGRATED CHECKOUT CARD -->
-        <aside class="reveal-checkout-col">
+        <aside class="reveal-checkout-col" id="reveal-checkout-section">
           <div class="reveal-checkout-card">
             <div class="reveal-mini-summary">
               <img id="reveal-mini-thumb" alt="" hidden>
