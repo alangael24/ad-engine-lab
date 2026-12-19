@@ -255,13 +255,37 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
   return fallback;
 }
 
-export async function generatePosterImage(env, posterPrompt, referenceImages = [], { fetchImpl = fetch, styleAnchorB64 = null } = {}) {
+export function resolvePosterModelPlan(env = {}, draftId = '') {
+  const envModel = String(env?.GIFT_POSTER_MODEL || env?.NANO_BANANA_MODEL || '').trim();
+  const normalized = envModel.toLowerCase();
+  if (normalized === 'ab' || normalized.startsWith('ab:')) {
+    const firstHex = String(draftId || '').replace(/[^a-f0-9]/gi, '').slice(0, 1).toLowerCase();
+    const bucket = firstHex ? parseInt(firstHex, 16) : Math.floor(Math.random() * 16);
+    const isVariantB = bucket >= 8;
+    return {
+      abVariant: isVariantB ? 'B' : 'A',
+      models: isVariantB
+        ? ['gemini-2.5-flash-image', 'gemini-nano-banana-3', 'gemini-3.1-flash-image-preview']
+        : ['gemini-nano-banana-3', 'gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image'],
+    };
+  }
+  return {
+    abVariant: null,
+    models: [...new Set([envModel, ...DEFAULT_POSTER_MODELS].filter(Boolean))],
+  };
+}
+
+export async function generatePosterImage(
+  env,
+  posterPrompt,
+  referenceImages = [],
+  { fetchImpl = fetch, styleAnchorB64 = null, draftId = '' } = {},
+) {
   if (usesGeminiWebPoster(env)) throw Error('GIFT_PREVIEW_WEB_REQUIRES_QUEUE');
   const apiKey = String(env?.GEMINI_API_KEY || '').trim();
   if (!apiKey) throw Error('GEMINI_API_KEY_MISSING');
 
-  const envModel = String(env?.GIFT_POSTER_MODEL || env?.NANO_BANANA_MODEL || '').trim();
-  const models = [...new Set([envModel, ...DEFAULT_POSTER_MODELS].filter(Boolean))];
+  const { abVariant, models } = resolvePosterModelPlan(env, draftId);
 
   const parts = [];
   for (const ref of (referenceImages || []).slice(0, 3)) {
@@ -328,6 +352,7 @@ export async function generatePosterImage(env, posterPrompt, referenceImages = [
               mimeType,
               ext: mimeToExt(mimeType),
               model,
+              abVariant,
             };
           }
         }
@@ -525,10 +550,11 @@ export async function generateOrGetDraftPreview(db, env, draft, { fetchImpl = fe
     let posterPath = null;
     let posterUrl = null;
     let model = null;
+    let abVariant = null;
     let mimeType = null;
 
     try {
-      const img = await generatePosterImage(env, copy.posterPrompt, referenceImages, { fetchImpl });
+      const img = await generatePosterImage(env, copy.posterPrompt, referenceImages, { fetchImpl, draftId: draft.id });
       posterPath = `gift-guests/${draft.id}/preview-poster.${img.ext}`;
       const up = await db.storage
         .from('studio-media')
@@ -536,6 +562,7 @@ export async function generateOrGetDraftPreview(db, env, draft, { fetchImpl = fe
       if (up.error) throw up.error;
       posterUrl = await signed(db, 'studio-media', posterPath, false);
       model = img.model;
+      abVariant = img.abVariant || null;
       mimeType = img.mimeType;
     } catch (imgErr) {
       console.error('[gift-preview] poster image failed:', imgErr?.message || imgErr);
@@ -575,6 +602,7 @@ export async function generateOrGetDraftPreview(db, env, draft, { fetchImpl = fe
       posterPath,
       mimeType,
       model,
+      ...(abVariant ? { abVariant } : {}),
       generatedAt: new Date().toISOString(),
     };
     await saveDraftPreviewMeta(db, draft, previewMeta);
@@ -587,6 +615,7 @@ export async function generateOrGetDraftPreview(db, env, draft, { fetchImpl = fe
       openingBeat: copy.openingBeat,
       posterUrl,
       model,
+      ...(abVariant ? { abVariant } : {}),
       generatedAt: previewMeta.generatedAt,
     };
   }
