@@ -594,6 +594,10 @@ function paintRevealCheckout() {
   }
   const meta = PLAN_META[selectedPlan] || PLAN_META.gift_120;
   $('#reveal-pay-btn').textContent = meta.btn;
+  const stickySub = $('#reveal-sticky-sub');
+  if (stickySub) {
+    stickySub.textContent = isPremium ? '$500 MXN · Película 2 min' : '$300 MXN · Película 1 min';
+  }
 
   const fields = activeGuestDraft?.fields || collectFields();
   const needsM2 = isPremium && giftBriefMissing(fields, 'gift_120').includes('memory2');
@@ -959,6 +963,84 @@ $('#reveal-jump-cta')?.addEventListener('click', () => {
   const target = $('#reveal-checkout-section');
   target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
+$('#reveal-see-demo')?.addEventListener('click', () => {
+  const target = $('#reveal-demo-section');
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('#reveal-back-to-checkout')?.addEventListener('click', () => {
+  const target = $('#reveal-checkout-section');
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('#reveal-sticky-btn')?.addEventListener('click', () => {
+  const target = $('#reveal-checkout-section');
+  target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+// Zero-chrome sample movie player ("Ver con sonido" inline toggle)
+(() => {
+  const frame = $('#reveal-cinema-frame');
+  const video = $('#reveal-demo-video');
+  const soundBtn = $('#reveal-sound-btn');
+  if (!frame || !video || !soundBtn) return;
+
+  const playWithSound = () => {
+    video.loop = false;
+    video.muted = false;
+    video.currentTime = 0;
+    frame.dataset.state = 'playing';
+    video.play().catch(() => {});
+  };
+
+  soundBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    playWithSound();
+  });
+
+  frame.addEventListener('click', () => {
+    const st = frame.dataset.state || 'muted';
+    if (st === 'muted') {
+      playWithSound();
+      return;
+    }
+    if (video.paused) {
+      frame.dataset.state = 'playing';
+      video.play().catch(() => {});
+    } else {
+      video.pause();
+      frame.dataset.state = 'paused';
+    }
+  });
+
+  video.addEventListener('ended', () => {
+    video.muted = true;
+    video.loop = true;
+    video.currentTime = 0;
+    frame.dataset.state = 'muted';
+    video.play().catch(() => {});
+  });
+})();
+
+// Conditional mobile sticky bar: only visible after scrolling past #reveal-pay-btn
+(() => {
+  const bar = $('#reveal-sticky-bar');
+  const payBtn = $('#reveal-pay-btn');
+  if (!bar || !payBtn) return;
+
+  const updateSticky = () => {
+    if (document.body.getAttribute('data-quiz-step') !== '8') {
+      bar.classList.remove('is-visible');
+      bar.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    const rect = payBtn.getBoundingClientRect();
+    const scrolledPastPay = rect.bottom < 0;
+    bar.classList.toggle('is-visible', scrolledPastPay);
+    bar.setAttribute('aria-hidden', scrolledPastPay ? 'false' : 'true');
+  };
+
+  window.addEventListener('scroll', updateSticky, { passive: true });
+  window.addEventListener('resize', updateSticky, { passive: true });
+})();
 
 // Plan switcher on Reveal screen
 for (const radio of $$('input[name="revealPlan"]')) {

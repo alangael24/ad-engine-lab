@@ -57,6 +57,20 @@ LATAM_VOICE_LIBRARY: Dict[str, Dict[str, str]] = {
         "ref_file": "latam_narrador_viral_mx.wav",
         "ref_text": "Ojo. Un país se hunde cuando el agua tapa su montaña más alta. El primero en caer es Uruguay, con apenas quinientos catorce metros. Paraguay aguanta hasta los ochocientos cuarenta y dos.",
     },
+    "latam_cine_mx": {
+        "label": "Santiago — Narrador de Cine Mexicano Emotivo (MX)",
+        "accent": "es-MX",
+        "tone": "Cálida, natural, mexicana, ritmo cinematográfico moderno ideal para películas Pixar",
+        "ref_file": "latam_cine_mx.wav",
+        "ref_text": "En la película de Christopher Nolan, a Odiseo le toma casi veinte años regresar a Ítaca. Pasa diez en la guerra y ocho más en el camino de vuelta. En algún punto de ese camino descubre que, en el fondo, no quiere volver a casa.",
+    },
+    "latam_cine_patricio": {
+        "label": "Patricio — Narrador de Cine Emotivo (LATAM)",
+        "accent": "es-419",
+        "tone": "Cálida, profunda, poética y cinematográfica, ideal para películas Pixar personalizadas",
+        "ref_file": "latam_cine_patricio.wav",
+        "ref_text": "No te enojes conmigo, melancolía, porque tomé la pluma para alabarte, y alabándote incliné la cabeza sentado sobre un tronco como un anacoreta.",
+    },
     "latam_documental_profundo": {
         "label": "Gabriel — Documental Profundo / Autoridad & Lujo (LATAM)",
         "accent": "es-419",
