@@ -18,7 +18,10 @@ export async function dispatchGiftModalAction(env, action, payload, options = {}
   if (!allowed.includes(action)) {
     throw Error('GIFT_PIPELINE_INVALID_ACTION');
   }
-  return dispatchModalOrchestrator(env, { action, ...payload }, options);
+  const geminiApiKey = String(payload?.geminiApiKey || env?.GEMINI_API_KEY || env?.REFERENCE_FLASH_KEY || '').trim();
+  const forwarded = { action, ...payload };
+  if (geminiApiKey) forwarded.geminiApiKey = geminiApiKey;
+  return dispatchModalOrchestrator(env, forwarded, options);
 }
 
 export function maybeAutoDispatchGiftPreview(context, order, { dispatchImpl = dispatchGiftModalAction } = {}) {
@@ -31,6 +34,10 @@ export function maybeAutoDispatchGiftPreview(context, order, { dispatchImpl = di
     orderId: order.id,
     userId: order.user_id,
     trigger: 'auto_intake',
+    imageProvider: 'nano_banana',
+    voiceId: 'latam_cine_mx',
+    voiceSpeed: 1.0,
+    subtitlesEnabled: true,
   }).catch((err) => {
     console.error('[gift-pipeline] auto dispatch failed:', err?.message || err);
     return { dispatched: false, error: err?.message || String(err) };

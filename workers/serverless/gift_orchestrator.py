@@ -84,12 +84,12 @@ DEFAULT_GIFT_BGM_BY_EMOTION = {
 PIXAR_STYLE_ANCHOR_PATH = Path(__file__).resolve().parent / "assets" / "style" / "pixar_style_anchor.jpg"
 
 PIXAR_STILL_STYLE_GUARD = (
-    "Modern Pixar Turning Red and Luca 3D animated feature-film style: chunky stylized cartoon proportions "
-    "(1:3.8 head-to-body ratio, soft bulbous rounded nose, plump rosy matte cheeks, warm rounded bean-shaped mouth, "
-    "naturally proportioned expressive eyes — NOT oversized anime eyes, chunky sculpted matte hair, soft rounded cartoon hands "
-    "with five natural fingers, matte tactile woven fabric). Soft diffused natural global illumination with clean matte subsurface skin shading. "
-    "STRICTLY NO orange neon glow, NO harsh golden-hour bloom, NO glossy plastic skin, NO photorealistic pores, "
-    "NO text, NO letters, NO numbers, NO logos, NO watermarks, NO split screen, NO borders."
+    "Classic Disney/Pixar theatrical animated feature-film 3D style (Tangled / Coco / Encanto / Frozen romantic storybook CGI aesthetic): "
+    "graceful flattering feature-film proportions (natural approx 1:5.5 head-to-body ratio, authentic flattering facial likeness to the real people, "
+    "luminous expressive eyes with warm catchlights, soft natural eyebrows, finely sculpted hair strands, warm rosy skin with subsurface scattering, "
+    "tactile woven clothing and jewelry — NOT chunky bulbous-nose clay caricature, NOT chibi, NOT anime). "
+    "Rich painterly cinematic lighting with golden-hour rim light, soft storybook depth of field, and warm bokeh. "
+    "STRICTLY NO text, NO letters, NO numbers, NO logos, NO watermarks, NO split screen, NO borders."
 )
 
 
@@ -891,7 +891,7 @@ def run_gift_prepare_preview(
         raise ValueError("ORDER_ID_REQUIRED")
 
     db = db or SupabaseAdmin(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""))
-    gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("REFERENCE_FLASH_KEY") or ""
+    gemini_key = str((payload or {}).get("geminiApiKey") or os.environ.get("GEMINI_API_KEY") or os.environ.get("REFERENCE_FLASH_KEY") or "").strip()
     minimax_key = os.environ.get("MINIMAX_API_KEY") or ""
 
     ctx = _load_gift_order_context(db, order_id)
@@ -951,25 +951,20 @@ def run_gift_prepare_preview(
         voice_id = str(payload.get("voiceId") or (os.environ.get("MINIMAX_GIFT_VOICE_ID", "") if voice_provider == "minimax" else default_qwen_voice)).strip()
         voice_speed = float(payload.get("voiceSpeed") or (0.86 if voice_provider == "minimax" else 1.0))
 
-        image_provider = str(
-            payload.get("imageProvider")
-            or ("h3_image" if (h3_image_fn is not None or h3_image_batch_fn is not None) else "nano_banana")
-        ).strip().lower()
+        default_img_provider = "nano_banana" if gemini_key else ("h3_image" if (h3_image_fn is not None or h3_image_batch_fn is not None) else "nano_banana")
+        image_provider = str(payload.get("imageProvider") or default_img_provider).strip().lower()
         use_h3_image = image_provider == "h3_image" and (h3_image_fn is not None or h3_image_batch_fn is not None)
         img_caller = image_fn or call_nano_banana
         style_anchor_b64 = load_pixar_style_anchor_b64()
         base_prefix = f"gift-pipeline/{order_id}/{run_id}"
 
-        # 1. Generate Full-Body Turning Red / Luca Pixar Cast Reference Sheet from real photos + style anchor
-        cast_refs = [p["b64"] for p in photos[:3]]
-        anchor_clause = ""
-        if style_anchor_b64:
-            cast_refs.append(style_anchor_b64)
-            anchor_clause = (
-                " Transform ONLY the real people from the first photo(s) into the EXACT chunky 1:3.8 3D cartoon proportions, "
-                "matte clay-soft skin shading, rounded noses and sculpted hair style of the final reference lineup image "
-                "(do NOT include extra people from the style lineup). Stand full-body head to toe on a clean flat off-white studio backdrop."
-            )
+        # 1. Generate Disney/Pixar Theatrical Fairytale Cast Reference Sheet from real photos
+        cast_refs = [p["b64"] for p in photos[:4]]
+        anchor_clause = (
+            " Preserve the EXACT authentic faces, hairstyles, ages, glasses, outfits, pets, and warm smiles of the real people "
+            "from the attached photo(s), rendered in luminous classic Disney/Pixar theatrical 3D feature-film style (Tangled / Coco / Encanto) "
+            "standing side by side on a clean soft twilight-to-cream storybook studio backdrop."
+        )
         cast_full_prompt = f"{plan['castPrompt']}.{anchor_clause} {PIXAR_STILL_STYLE_GUARD}".strip()
 
         if use_h3_image:
@@ -1014,7 +1009,7 @@ def run_gift_prepare_preview(
                 "voiceSpeed": voice_speed,
                 "bgmFile": str(payload.get("bgmFile") or plan["bgmTrack"]),
                 "bgmVolume": float(payload.get("bgmVolume") or 0.14),
-                "subtitlesEnabled": bool(payload.get("subtitlesEnabled", False)),
+                "subtitlesEnabled": bool(payload.get("subtitlesEnabled", True)),
                 "scenes": plan["scenes"],
             }
         )
@@ -1048,9 +1043,9 @@ def run_gift_prepare_preview(
                 if not refs and style_anchor_b64:
                     refs.append(style_anchor_b64)
                 p_txt = sc["imagePrompt"]
-                if sc.get("usesCast", True) and "exact stylized 3d" not in p_txt.lower():
+                if sc.get("usesCast", True) and "exact disney/pixar" not in p_txt.lower():
                     p_txt = (
-                        f"Keep the EXACT stylized 3D Turning Red / Luca character designs, faces, hair, glasses and outfits from image 1. "
+                        f"Keep the EXACT Disney/Pixar theatrical 3D character designs, faces, hair, glasses, outfits and warm expressions from image 1. "
                         f"{p_txt}"
                     )
                 return refs[:4], p_txt
@@ -1155,7 +1150,7 @@ def run_gift_regen_still(
         raise ValueError("ORDER_ID_REQUIRED")
 
     db = db or SupabaseAdmin(os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""))
-    gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("REFERENCE_FLASH_KEY") or ""
+    gemini_key = str((payload or {}).get("geminiApiKey") or os.environ.get("GEMINI_API_KEY") or os.environ.get("REFERENCE_FLASH_KEY") or "").strip()
     img_caller = image_fn or call_nano_banana
     style_anchor_b64 = load_pixar_style_anchor_b64()
 
@@ -1766,7 +1761,7 @@ def run_gift_draft_preview(payload: dict[str, Any]) -> dict[str, Any]:
         os.environ.get("SUPABASE_URL", ""),
         os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""),
     )
-    gemini_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("REFERENCE_FLASH_KEY") or "").strip()
+    gemini_key = str((payload or {}).get("geminiApiKey") or os.environ.get("GEMINI_API_KEY") or os.environ.get("REFERENCE_FLASH_KEY") or "").strip()
     use_web = str((payload or {}).get("posterProvider") or "").strip().lower() == "gemini_web"
     if not use_web and not gemini_key:
         raise RuntimeError("GEMINI_API_KEY_MISSING")
