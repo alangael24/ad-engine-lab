@@ -459,20 +459,22 @@ def _normalize_gift_plan(
             for r in (sc.get("photoRefIndices") or [])
             if isinstance(r, (int, float)) and 1 <= int(r) <= len(photos)
         ]
-        scenes.append(
-            {
-                "id": f"s{idx:02d}",
-                "index": idx,
-                "beatTitle": _strip_emojis(str(sc.get("beatTitle") or f"Escena {idx}"))[:80],
-                "narrationText": narration,
-                "imagePrompt": img_prompt,
-                "motionPrompt": motion_prompt,
-                "usesCast": bool(sc.get("usesCast", True)),
-                "photoRefIndices": ref_indices[:3],
-                "regenCount": 0,
-                "clipVersion": 0,
-            }
-        )
+        entry = {
+            "id": f"s{idx:02d}",
+            "index": idx,
+            "beatTitle": _strip_emojis(str(sc.get("beatTitle") or f"Escena {idx}"))[:80],
+            "narrationText": narration,
+            "imagePrompt": img_prompt,
+            "motionPrompt": motion_prompt,
+            "usesCast": bool(sc.get("usesCast", True)),
+            "photoRefIndices": ref_indices[:3],
+            "regenCount": 0,
+            "clipVersion": 0,
+        }
+        if sc.get("imagePath"):
+            entry["imagePath"] = str(sc["imagePath"]).strip()
+            entry["imageModel"] = str(sc.get("imageModel") or "agy_nano_banana_ultra").strip()
+        scenes.append(entry)
 
     gender = "female" if str(parsed.get("narratorGender") or "").lower() == "female" else "male"
     bgm = str(parsed.get("bgmTrack") or "emotional_piano.mp3")
@@ -492,6 +494,7 @@ def _normalize_gift_plan(
         "bgmTrack": bgm,
         "castSummary": _strip_emojis(str(parsed.get("castSummary") or ""))[:600],
         "castPrompt": cast_prompt,
+        "castImagePath": str(parsed.get("castImagePath") or "").strip() or None,
         "fullScript": full_script,
         "scenes": scenes,
     }
@@ -1003,38 +1006,53 @@ def run_gift_prepare_preview(
                 reference_images_b64=refs_list or None,
             )
 
-        # 1. Generate Disney/Pixar Theatrical Fairytale Cast Reference Sheet from real photos
-        cast_refs = [p["b64"] for p in photos[:4]]
-        if use_h3_image and style_anchor_b64:
-            cast_refs.append(style_anchor_b64)
-        anchor_clause = (
-            " Preserve the EXACT authentic faces, hairstyles, ages, glasses, outfits, pets, and warm smiles of the real people "
-            "from the attached photo(s), rendered in luminous classic Disney/Pixar theatrical 3D feature-film style (Tangled / Coco / Encanto) "
-            "standing side by side on a clean soft twilight-to-cream storybook studio backdrop."
-        )
-        cast_full_prompt = f"{plan['castPrompt']}.{anchor_clause} {PIXAR_STILL_STYLE_GUARD}".strip()
+        # 1. Reuse pre-generated Antigravity Ultra cast sheet if present ($0 MXN), else generate
+        pre_cast_path = str(plan.get("castImagePath") or "").strip()
+        cast_bytes = b""
+        cast_b64 = ""
+        cast_path = ""
+        if pre_cast_path and not payload.get("forceRegenerateStills"):
+            try:
+                cast_bytes = db.download_storage("studio-media", pre_cast_path)
+                if len(cast_bytes) > 5000:
+                    cast_b64 = base64.b64encode(cast_bytes).decode("ascii")
+                    cast_path = pre_cast_path
+                    print(f"[gift-orchestrator] Reusing pre-generated Antigravity Ultra cast sheet: {cast_path}", flush=True)
+            except Exception as err:
+                print(f"[gift-orchestrator] Pre-generated cast sheet unreadable ({err}), regenerating", flush=True)
 
-        if use_h3_image:
-            single_fn = h3_image_fn or (lambda req: h3_image_batch_fn([req])[0])
-            cast_res = single_fn({
-                "prompt": cast_full_prompt,
-                "aspectRatio": "16:9",
-                "referenceImagesB64": cast_refs[:4] or None,
-                "seed": 404,
-            })
-            cast_b64 = str(cast_res.get("image_jpeg_b64") or cast_res.get("image_b64") or "")
-            if not cast_b64:
-                raise RuntimeError(f"H3_CAST_IMAGE_FAILED:{cast_res.get('error') or 'empty'}")
-            cast_bytes = base64.b64decode(cast_b64)
-            cast_mime = "image/jpeg"
-        else:
-            cast_res = _gen_ultra_or_api(cast_full_prompt, "16:9", cast_refs[:4] or None)
-            cast_bytes = cast_res["image_bytes"]
-            cast_b64 = cast_res["image_b64"]
-            cast_mime = cast_res.get("mime_type") or "image/png"
+        if not cast_path:
+            cast_refs = [p["b64"] for p in photos[:4]]
+            if use_h3_image and style_anchor_b64:
+                cast_refs.append(style_anchor_b64)
+            anchor_clause = (
+                " Preserve the EXACT authentic faces, hairstyles, ages, glasses, outfits, pets, and warm smiles of the real people "
+                "from the attached photo(s), rendered in luminous classic Disney/Pixar theatrical 3D feature-film style (Tangled / Coco / Encanto) "
+                "standing side by side on a clean soft twilight-to-cream storybook studio backdrop."
+            )
+            cast_full_prompt = f"{plan['castPrompt']}.{anchor_clause} {PIXAR_STILL_STYLE_GUARD}".strip()
 
-        cast_path = f"{base_prefix}/cast_reference.jpg"
-        db.upload_storage("studio-media", cast_path, cast_bytes, cast_mime)
+            if use_h3_image:
+                single_fn = h3_image_fn or (lambda req: h3_image_batch_fn([req])[0])
+                cast_res = single_fn({
+                    "prompt": cast_full_prompt,
+                    "aspectRatio": "16:9",
+                    "referenceImagesB64": cast_refs[:4] or None,
+                    "seed": 404,
+                })
+                cast_b64 = str(cast_res.get("image_jpeg_b64") or cast_res.get("image_b64") or "")
+                if not cast_b64:
+                    raise RuntimeError(f"H3_CAST_IMAGE_FAILED:{cast_res.get('error') or 'empty'}")
+                cast_bytes = base64.b64decode(cast_b64)
+                cast_mime = "image/jpeg"
+            else:
+                cast_res = _gen_ultra_or_api(cast_full_prompt, "16:9", cast_refs[:4] or None)
+                cast_bytes = cast_res["image_bytes"]
+                cast_b64 = cast_res["image_b64"]
+                cast_mime = cast_res.get("mime_type") or "image/png"
+
+            cast_path = f"{base_prefix}/cast_reference.jpg"
+            db.upload_storage("studio-media", cast_path, cast_bytes, cast_mime)
 
         pipeline.update(
             {
@@ -1092,39 +1110,48 @@ def run_gift_prepare_preview(
                 return refs[:4], p_txt
 
             still_by_idx: dict[int, tuple[str, str]] = {}
-            if use_h3_image:
-                batch_reqs = []
-                for sc in scenes:
-                    refs, p_txt = _scene_refs_and_prompt(sc)
-                    batch_reqs.append({
-                        "prompt": p_txt,
-                        "aspectRatio": aspect_ratio,
-                        "referenceImagesB64": refs or None,
-                        "seed": 410 + int(sc["index"]) * 19,
-                    })
-                if h3_image_batch_fn is not None:
-                    batch_out = h3_image_batch_fn(batch_reqs)
+            scenes_to_generate: list[dict[str, Any]] = []
+            for sc in scenes:
+                pre_img = str(sc.get("imagePath") or "").strip()
+                if pre_img and not payload.get("forceRegenerateStills"):
+                    still_by_idx[sc["index"]] = (pre_img, str(sc.get("imageModel") or "agy_nano_banana_ultra"))
                 else:
-                    batch_out = [h3_image_fn(req) for req in batch_reqs]
-                for sc, res in zip(scenes, batch_out):
-                    b64_img = str((res or {}).get("image_jpeg_b64") or (res or {}).get("image_b64") or "")
-                    if not b64_img:
-                        raise RuntimeError(f"H3_SCENE_IMAGE_FAILED:s{sc['index']:02d}:{(res or {}).get('error')}")
-                    spath = f"{base_prefix}/still_{sc['index']:02d}_v1.jpg"
-                    db.upload_storage("studio-media", spath, base64.b64decode(b64_img), "image/jpeg")
-                    still_by_idx[sc["index"]] = (spath, "modal_h3_image")
-            else:
-                def _gen_scene_still(sc: dict[str, Any]) -> tuple[int, str, str]:
-                    refs, p_txt = _scene_refs_and_prompt(sc)
-                    res = _gen_ultra_or_api(p_txt, aspect_ratio, refs or None)
-                    spath = f"{base_prefix}/still_{sc['index']:02d}_v1.jpg"
-                    db.upload_storage("studio-media", spath, res["image_bytes"], res.get("mime_type") or "image/png")
-                    return sc["index"], spath, str(res.get("model") or ("gemini_web" if use_gemini_web else "nano_banana"))
+                    scenes_to_generate.append(sc)
 
-                img_workers = 2 if use_gemini_web else 4
-                with concurrent.futures.ThreadPoolExecutor(max_workers=img_workers) as img_pool:
-                    for idx_s, spath, mdl in img_pool.map(_gen_scene_still, scenes):
-                        still_by_idx[idx_s] = (spath, mdl)
+            if scenes_to_generate:
+                if use_h3_image:
+                    batch_reqs = []
+                    for sc in scenes_to_generate:
+                        refs, p_txt = _scene_refs_and_prompt(sc)
+                        batch_reqs.append({
+                            "prompt": p_txt,
+                            "aspectRatio": aspect_ratio,
+                            "referenceImagesB64": refs or None,
+                            "seed": 410 + int(sc["index"]) * 19,
+                        })
+                    if h3_image_batch_fn is not None:
+                        batch_out = h3_image_batch_fn(batch_reqs)
+                    else:
+                        batch_out = [h3_image_fn(req) for req in batch_reqs]
+                    for sc, res in zip(scenes_to_generate, batch_out):
+                        b64_img = str((res or {}).get("image_jpeg_b64") or (res or {}).get("image_b64") or "")
+                        if not b64_img:
+                            raise RuntimeError(f"H3_SCENE_IMAGE_FAILED:s{sc['index']:02d}:{(res or {}).get('error')}")
+                        spath = f"{base_prefix}/still_{sc['index']:02d}_v1.jpg"
+                        db.upload_storage("studio-media", spath, base64.b64decode(b64_img), "image/jpeg")
+                        still_by_idx[sc["index"]] = (spath, "modal_h3_image")
+                else:
+                    def _gen_scene_still(sc: dict[str, Any]) -> tuple[int, str, str]:
+                        refs, p_txt = _scene_refs_and_prompt(sc)
+                        res = _gen_ultra_or_api(p_txt, aspect_ratio, refs or None)
+                        spath = f"{base_prefix}/still_{sc['index']:02d}_v1.jpg"
+                        db.upload_storage("studio-media", spath, res["image_bytes"], res.get("mime_type") or "image/png")
+                        return sc["index"], spath, str(res.get("model") or ("gemini_web" if use_gemini_web else "nano_banana"))
+
+                    img_workers = 2 if use_gemini_web else 4
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=img_workers) as img_pool:
+                        for idx_s, spath, mdl in img_pool.map(_gen_scene_still, scenes_to_generate):
+                            still_by_idx[idx_s] = (spath, mdl)
 
             voice_results = tts_future.result()
             tts_pool.shutdown(wait=False)
