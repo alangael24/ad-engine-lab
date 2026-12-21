@@ -24,7 +24,9 @@ const PLAN_META = {
   gift_60: { amount: 300, label: 'Un recuerdo especial · 1 minuto', btn: 'Desbloquear mi película · $300 MXN →' },
 };
 
-const MEMORY_PHOTO_TAGS = ['Viaje', 'Cita', 'Celebración', 'Día juntos'];
+const MEMORY_PHOTO_TAGS = ['Hijos / Familia', 'Mascota 🐶', 'Viaje', 'Cita', 'Celebración', 'Día juntos'];
+const MAX_EXTRA_PHOTOS = 9;
+const MAX_TOTAL_PHOTOS = 10;
 
 const form = $('#quiz-form');
 const panels = $$('[data-quiz-panel]');
@@ -33,7 +35,7 @@ const params = new URLSearchParams(location.search);
 
 let currentStep = 0;
 let facePhoto = null;      // { file, url, info }
-let memoryPhotos = [];     // [{ file, url, info, tag, note }] (max 2)
+let memoryPhotos = [];     // [{ file, url, info, tag, note }] (max 9, total 10)
 let activeGuestDraft = null;
 let previewData = null;
 let lastReadyReveal = null;
@@ -279,6 +281,7 @@ function goStep(step) {
   if (step === 2) paintMoment1Step();
   if (step === 3) paintMoment2Step();
   if (step === 4) paintFeelingStep();
+  if (step === 5) syncFamilyExtraChips();
   if (step === 6) paintPhotosUI();
   if (step <= 6) persistState();
   trackCustom('GiftQuizStep', { step });
@@ -429,15 +432,17 @@ function buildBackendPhotosList() {
       url: facePhoto.url,
     });
   }
-  memoryPhotos.slice(0, 2).forEach((mp, idx) => {
+  memoryPhotos.slice(0, MAX_EXTRA_PHOTOS).forEach((mp, idx) => {
     const desc = [mp.tag, mp.note].filter((s) => String(s || '').trim()).join(' — ').trim();
+    const isPersonOrPet = mp.tag === 'Hijos / Familia' || mp.tag === 'Mascota 🐶';
+    const prefix = isPersonOrPet ? mp.tag : `Recuerdo real ${idx + 1}`;
     out.push({
       file: mp.file,
-      label: `Recuerdo real ${idx + 1}: ${desc || 'momento especial juntos'}`.slice(0, 100),
+      label: `${prefix}: ${desc || 'foto de referencia'}`.slice(0, 100),
       url: mp.url,
     });
   });
-  return out.slice(0, 3);
+  return out.slice(0, MAX_TOTAL_PHOTOS);
 }
 
 async function persistAllPhotos() {
@@ -497,7 +502,7 @@ function paintPhotosUI() {
 
     const title = document.createElement('span');
     title.className = 'photo-card-title';
-    title.textContent = `Recuerdo real ${idx + 1}`;
+    title.textContent = `Foto adicional ${idx + 1}`;
 
     const status = document.createElement('span');
     status.className = 'photo-card-status';
@@ -522,7 +527,7 @@ function paintPhotosUI() {
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = 60;
-    input.placeholder = 'Ej. Viaje a Oaxaca';
+    input.placeholder = 'Ej. Mis hijos Mateo y Sofía / Mi perro Max / Viaje a Oaxaca';
     input.value = mp.note || '';
     input.oninput = () => {
       mp.note = input.value;
@@ -549,12 +554,26 @@ function paintPhotosUI() {
     memList.append(card);
   });
 
-  const remainingSlots = Math.max(0, 2 - memoryPhotos.length);
+  const remainingSlots = Math.max(0, MAX_EXTRA_PHOTOS - memoryPhotos.length);
   memWrap.hidden = remainingSlots === 0;
   if (memBtnText) {
     memBtnText.textContent = memoryPhotos.length
-      ? `+ Agregar otra foto de recuerdo (${memoryPhotos.length}/2)`
-      : '+ Agregar foto de un recuerdo real';
+      ? `+ Agregar más fotos (${memoryPhotos.length}/${MAX_EXTRA_PHOTOS})`
+      : '+ Agregar fotos (hijos, mascotas o recuerdos)';
+  }
+  const memSub = $('#memory-section-sub');
+  if (memSub) {
+    const hasKids = form.elements.includeKids?.value === 'yes';
+    const hasPets = form.elements.includePets?.value === 'yes';
+    if (hasKids && hasPets) {
+      memSub.textContent = 'Sube aquí las fotos de tus hijos, tus perros/mascotas y cualquier recuerdo especial (puedes seleccionar varias a la vez, hasta 9 fotos).';
+    } else if (hasKids) {
+      memSub.textContent = 'Sube aquí las fotos de tus hijos / familia y cualquier recuerdo especial (puedes seleccionar varias a la vez, hasta 9 fotos).';
+    } else if (hasPets) {
+      memSub.textContent = 'Sube aquí las fotos de tus perros/mascotas y cualquier recuerdo especial (puedes seleccionar varias a la vez, hasta 9 fotos).';
+    } else {
+      memSub.textContent = 'Sube fotos de tus hijos, mascotas, familia o momentos especiales (puedes elegir varias a la vez). Entre más fotos tengamos, mejor queda cada rostro y escena en 3D.';
+    }
   }
 
   const totalCount = (facePhoto ? 1 : 0) + memoryPhotos.length;
@@ -867,6 +886,40 @@ $('#dedication-custom-continue').addEventListener('click', () => {
   goStep(5);
 });
 
+// Step 5: Kids & Pets toggle chips
+function syncFamilyExtraChips() {
+  const kidsOn = form.elements.includeKids?.value === 'yes';
+  const petsOn = form.elements.includePets?.value === 'yes';
+  $('#chip-include-kids')?.setAttribute('aria-pressed', String(kidsOn));
+  $('#chip-include-pets')?.setAttribute('aria-pressed', String(petsOn));
+  $('#chip-only-us')?.setAttribute('aria-pressed', String(!kidsOn && !petsOn));
+  const wrap = $('#family-extras-wrap');
+  if (wrap) wrap.hidden = !kidsOn && !petsOn;
+  if (kidsOn || petsOn) {
+    selectedPlan = 'gift_120';
+  }
+}
+
+$('#chip-include-kids')?.addEventListener('click', () => {
+  const cur = form.elements.includeKids.value === 'yes';
+  form.elements.includeKids.value = cur ? 'no' : 'yes';
+  syncFamilyExtraChips();
+  persistState();
+});
+$('#chip-include-pets')?.addEventListener('click', () => {
+  const cur = form.elements.includePets.value === 'yes';
+  form.elements.includePets.value = cur ? 'no' : 'yes';
+  syncFamilyExtraChips();
+  persistState();
+});
+$('#chip-only-us')?.addEventListener('click', () => {
+  form.elements.includeKids.value = 'no';
+  form.elements.includePets.value = 'no';
+  if (form.elements.familyExtras) form.elements.familyExtras.value = '';
+  syncFamilyExtraChips();
+  persistState();
+});
+
 // Step 5 names -> Step 6 photos
 $('#step5-next').addEventListener('click', () => {
   showError('#step5-error', '');
@@ -911,15 +964,15 @@ faceZone.addEventListener('drop', (e) => {
   void handleFaceFile(e.dataTransfer?.files?.[0]);
 });
 
-// Step 6: Real memory photos (up to 2) + auto-compression
+// Step 6: Extra photos (kids, pets, family, memories — up to 9, total 10) + auto-compression
 $('#quiz-memory-input').addEventListener('change', async (e) => {
   showError('#step6-error', '');
   const incoming = [...(e.target.files || [])];
   e.target.value = '';
   if (!incoming.length) return;
-  const slotsLeft = 2 - memoryPhotos.length;
+  const slotsLeft = MAX_EXTRA_PHOTOS - memoryPhotos.length;
   if (slotsLeft <= 0) {
-    showError('#step6-error', 'Puedes agregar hasta 2 fotos de recuerdos adicionales.');
+    showError('#step6-error', `Puedes agregar hasta ${MAX_EXTRA_PHOTOS} fotos adicionales (${MAX_TOTAL_PHOTOS} en total).`);
     return;
   }
   for (const rawFile of incoming.slice(0, slotsLeft)) {
@@ -1162,20 +1215,23 @@ async function hydrate() {
     form.elements.relationship.value = para;
   }
   syncChoiceCards();
+  syncFamilyExtraChips();
 
-  // Restore saved local photos into face + memory slots
+  // Restore saved local photos into face + extra slots
   const storedPhotos = await loadGiftPhotos(PHOTO_SCOPE).catch(() => []);
   if (storedPhotos.length) {
     for (const sp of storedPhotos) {
       if (!sp?.file) continue;
       const objUrl = sp.url || URL.createObjectURL(sp.file);
-      if (String(sp.label || '').startsWith('Recuerdo real')) {
-        if (memoryPhotos.length < 2) {
-          memoryPhotos.push({ file: sp.file, url: objUrl, info: 'Foto guardada ✓', tag: '', note: '' });
+      const lbl = String(sp.label || '');
+      if (lbl.startsWith('Recuerdo real') || lbl.startsWith('Hijos / Familia') || lbl.startsWith('Mascota')) {
+        if (memoryPhotos.length < MAX_EXTRA_PHOTOS) {
+          const inferredTag = lbl.startsWith('Hijos / Familia') ? 'Hijos / Familia' : lbl.startsWith('Mascota') ? 'Mascota 🐶' : '';
+          memoryPhotos.push({ file: sp.file, url: objUrl, info: 'Foto guardada ✓', tag: inferredTag, note: '' });
         }
       } else if (!facePhoto) {
         facePhoto = { file: sp.file, url: objUrl, info: 'Foto guardada ✓' };
-      } else if (memoryPhotos.length < 2) {
+      } else if (memoryPhotos.length < MAX_EXTRA_PHOTOS) {
         memoryPhotos.push({ file: sp.file, url: objUrl, info: 'Foto guardada ✓', tag: '', note: '' });
       }
     }

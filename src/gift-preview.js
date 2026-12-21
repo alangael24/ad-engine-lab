@@ -163,8 +163,13 @@ export function buildFallbackPreviewCopy(fields = {}) {
   };
   const mood = moodHints[fields.emotion] || moodHints.love;
 
+  const familyExtras = cleanText(fields.familyExtras || '', 240);
+  const includeKids = fields.includeKids === 'yes';
+  const includePets = fields.includePets === 'yes';
+  const extrasHint = [includeKids && 'their children', includePets && 'their beloved dogs/pets'].filter(Boolean).join(' and ');
+
   const posterPrompt = [
-    `Medium-close waist-up theatrical movie poster framing featuring ${recipient}${additional ? ` and ${additional}` : ''}${relationLabel ? ` (${relationLabel})` : ''} standing close together side-by-side, looking straight toward the camera with warm, radiant, natural smiles.`,
+    `Medium-close waist-up theatrical movie poster framing featuring ${recipient}${additional ? ` and ${additional}` : ''}${relationLabel ? ` (${relationLabel})` : ''}${extrasHint ? ` together with ${extrasHint}${familyExtras ? ` (${familyExtras})` : ''}` : ''} standing close together side-by-side, looking straight toward the camera with warm, radiant, natural smiles.`,
     memory1
       ? `Set them against a breathtaking magical cinematic background subtly inspired by this real memory: "${memory1}", with atmosphere: ${mood}.`
       : `Set them against a breathtaking magical cinematic background: ${mood}.`,
@@ -195,6 +200,9 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
   const memory1 = cleanText(fields.memory1, 300);
   const memory2 = cleanText(fields.memory2, 300);
   const memory3 = cleanText(fields.memory3, 300);
+  const familyExtras = cleanText(fields.familyExtras, 240);
+  const includeKids = fields.includeKids === 'yes';
+  const includePets = fields.includePets === 'yes';
   const message = cleanText(fields.message, 300);
   const avoid = cleanText(fields.avoid, 160);
   const photoLabels = (photos || []).map((p) => cleanText(p.label, 80)).filter(Boolean);
@@ -215,6 +223,9 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
     '',
     `Destinatario: ${recipient}`,
     additional ? `Otros protagonistas: ${additional}` : '',
+    (includeKids || includePets || familyExtras)
+      ? `Hijos y/o mascotas a incluir: ${[includeKids && 'hijos', includePets && 'perros/mascotas'].filter(Boolean).join(' y ')}${familyExtras ? ` — ${familyExtras}` : ''}`
+      : '',
     `Relación: ${relationship}`,
     `Ocasión: ${occasion}`,
     `Emoción principal: ${emotion}`,
@@ -382,7 +393,7 @@ export async function generatePosterImage(
 }
 
 async function downloadDraftPhotos(db, draft) {
-  const photos = Array.isArray(draft?.photos) ? draft.photos.slice(0, 3) : [];
+  const photos = Array.isArray(draft?.photos) ? draft.photos.slice(0, 4) : [];
   if (!photos.length) return [];
   const loaded = await Promise.all(
     photos.map(async (p) => {

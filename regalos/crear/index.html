@@ -207,9 +207,24 @@
             Tu nombre o quién más aparece <span class="optional">opcional</span>
             <input name="additionalNames" maxlength="120" placeholder="Ej. Alan" autocomplete="off">
           </label>
+          <div class="quiz-extras-box">
+            <span class="quiz-extras-label">¿Quieres incluir a sus hijos y/o perros en la película? <span class="optional">opcional</span></span>
+            <div class="quiz-extras-chips" role="group" aria-label="Incluir hijos o mascotas">
+              <button type="button" class="quiz-extra-chip" id="chip-include-kids" aria-pressed="false">👶 Sí, hijos / familia</button>
+              <button type="button" class="quiz-extra-chip" id="chip-include-pets" aria-pressed="false">🐶 Sí, perros / mascotas</button>
+              <button type="button" class="quiz-extra-chip" id="chip-only-us" aria-pressed="true">💑 Solo nosotros</button>
+            </div>
+            <div class="quiz-extras-detail" id="family-extras-wrap" hidden>
+              <label>
+                ¿Cómo se llaman y cómo son? <span class="optional">opcional</span>
+                <input name="familyExtras" maxlength="240" placeholder="Ej. Mis 2 hijos (Mateo y Sofía) y nuestro perrito Max (golden)…" autocomplete="off">
+              </label>
+              <p class="quiz-extras-hint">✨ En el siguiente paso podrás subir fotos de tus hijos, perros o familia (hasta 10 fotos en total) para que salgan idénticos en 3D.</p>
+            </div>
+          </div>
           <label>
             ¿Algún detalle especial que no puede faltar? <span class="optional">opcional</span>
-            <input name="memory3" maxlength="240" placeholder="Ej. Nuestros lentes, nuestro perrito, café caliente…" autocomplete="off">
+            <input name="memory3" maxlength="240" placeholder="Ej. Nuestros lentes, café caliente, nuestra canción favorita…" autocomplete="off">
           </label>
         </div>
 
@@ -247,7 +262,7 @@
       <section class="quiz-step quiz-step--card" data-quiz-panel="6" aria-labelledby="step6-title" hidden>
         <p class="eyebrow">PASO 7 DE 7 · ÚLTIMO PASO</p>
         <h1 id="step6-title">De una foto clara nacen sus rostros 3D idénticos</h1>
-        <p class="quiz-lead">La foto inicial es la clave del parecido: elige una donde se vean bien de frente. Opcionalmente puedes agregar fotos de recuerdos juntos.</p>
+        <p class="quiz-lead">La foto inicial es la clave del parecido. Entre más fotos subas (de ustedes, sus hijos, perros o momentos juntos), más fiel y mágica queda su película 3D.</p>
 
         <!-- SLOT 1: PRIMARY FACE PHOTO -->
         <div class="photo-section">
@@ -271,18 +286,18 @@
           </div>
         </div>
 
-        <!-- SLOT 2: REAL MEMORY PHOTOS (OPTIONAL, UP TO 2) -->
+        <!-- SLOT 2: EXTRA PHOTOS (KIDS, PETS, FAMILY & REAL MEMORIES — UP TO 9, TOTAL 10) -->
         <div class="photo-section photo-section--memories">
           <div class="photo-section-head">
-            <span class="quiz-chapter-badge">2 · FOTOS DE RECUERDOS REALES</span>
-            <span class="quiz-chapter-rec">Opcional · hasta 2</span>
+            <span class="quiz-chapter-badge">2 · MÁS FOTOS (HIJOS, PERROS O RECUERDOS)</span>
+            <span class="quiz-chapter-rec">Opcional · hasta 9 fotos</span>
           </div>
-          <p class="photo-section-sub">¿Tienes fotos de un viaje, café o momento especial? Las recreamos como escenas 3D en tu película.</p>
+          <p class="photo-section-sub" id="memory-section-sub">Sube fotos de tus hijos, mascotas, familia o momentos especiales (puedes elegir varias a la vez). Entre más fotos tengamos, mejor queda cada rostro y escena en 3D.</p>
           <div id="memory-photos-list"></div>
           <div id="memory-upload-wrap">
             <label class="quiz-add-memory-photo" for="quiz-memory-input">
               <span aria-hidden="true">✨</span>
-              <strong id="memory-upload-btn-text">+ Agregar foto de un recuerdo real</strong>
+              <strong id="memory-upload-btn-text">+ Agregar fotos (hijos, mascotas o recuerdos)</strong>
             </label>
             <input id="quiz-memory-input" type="file" accept="image/*" multiple>
           </div>
@@ -319,6 +334,8 @@
       <input type="hidden" name="memory1" value="">
       <input type="hidden" name="memory2" value="">
       <input type="hidden" name="message" value="">
+      <input type="hidden" name="includeKids" value="no">
+      <input type="hidden" name="includePets" value="no">
       <input type="hidden" name="emotion" value="love">
       <input type="hidden" name="look" value="3d">
       <input type="hidden" name="briefVersion" value="1">

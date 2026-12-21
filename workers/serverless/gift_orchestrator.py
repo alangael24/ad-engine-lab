@@ -974,7 +974,7 @@ def run_gift_prepare_preview(
         voice_id = str(payload.get("voiceId") or (os.environ.get("MINIMAX_GIFT_VOICE_ID", "") if voice_provider == "minimax" else default_qwen_voice)).strip()
         voice_speed = float(payload.get("voiceSpeed") or (0.86 if voice_provider == "minimax" else 1.0))
 
-        default_img_provider = "nano_banana"
+        default_img_provider = "nano_banana" if (gemini_key or image_fn is not None) else ("h3_image" if (h3_image_fn is not None or h3_image_batch_fn is not None) else "nano_banana")
         image_provider = str(payload.get("imageProvider") or default_img_provider).strip().lower()
         use_h3_image = image_provider == "h3_image" and (h3_image_fn is not None or h3_image_batch_fn is not None)
         use_gemini_web = image_provider == "gemini_web"
@@ -1005,6 +1005,8 @@ def run_gift_prepare_preview(
 
         # 1. Generate Disney/Pixar Theatrical Fairytale Cast Reference Sheet from real photos
         cast_refs = [p["b64"] for p in photos[:4]]
+        if use_h3_image and style_anchor_b64:
+            cast_refs.append(style_anchor_b64)
         anchor_clause = (
             " Preserve the EXACT authentic faces, hairstyles, ages, glasses, outfits, pets, and warm smiles of the real people "
             "from the attached photo(s), rendered in luminous classic Disney/Pixar theatrical 3D feature-film style (Tangled / Coco / Encanto) "

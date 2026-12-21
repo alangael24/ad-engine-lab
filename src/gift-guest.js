@@ -84,7 +84,7 @@ export async function guestPost(context){try{
  if(!guestEnabled(context.env))return json({error:'El pago sin registro todavía no está disponible.',code:'GIFT_GUEST_DISABLED'},503);
  const url=new URL(context.request.url),db=getSupabaseAdmin(context.env);
  if(url.searchParams.has('create')){
-  const b=await readJson(context.request,12000);
+  const b=await readJson(context.request,24000);
   if(!UUID.test(b.id||'')||!TOKEN.test(b.token||'')||!Array.isArray(b.photos))fail('GIFT_INVALID');
   const photos=b.photos.map(p=>({id:p.id,label:p.label,hash:p.hash,mime:p.mime,size:p.size}));
   if(new Set(photos.map(p=>p.id)).size!==photos.length||photos.some(p=>!UUID.test(p.id||'')||!TOKEN.test(p.hash||'')||!['image/png','image/jpeg','image/webp'].includes(p.mime)||!Number.isInteger(p.size)||p.size<1||p.size>6291456))fail('GIFT_INVALID');
