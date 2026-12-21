@@ -34,7 +34,7 @@ export function maybeAutoDispatchGiftPreview(context, order, { dispatchImpl = di
     orderId: order.id,
     userId: order.user_id,
     trigger: 'auto_intake',
-    imageProvider: 'nano_banana',
+    imageProvider: 'gemini_web',
     voiceId: 'latam_cine_mx',
     voiceSpeed: 1.0,
     subtitlesEnabled: true,

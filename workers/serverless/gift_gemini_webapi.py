@@ -203,9 +203,10 @@ async def _generate_async(
         raise RuntimeError("GEMINI_WEB_COOKIES_INVALID")
 
     orient = "vertical portrait" if aspect_ratio in {"3:4", "9:16"} else "horizontal widescreen"
+    shape_hint = "taller than wide" if aspect_ratio in {"3:4", "9:16"} else "wider than tall"
     instruction = (
         f"Generate ONE full-bleed {orient} image in {aspect_ratio} aspect ratio "
-        "(taller than wide, no borders, no white margins, no text). "
+        f"({shape_hint}, no borders, no white margins, no text). "
         "Return only the generated image.\n\n" + prompt
     )
 
@@ -271,6 +272,96 @@ async def _generate_async(
             await client.close()
         except Exception:
             pass
+
+
+async def _generate_text_async(
+    prompt: str,
+    *,
+    reference_images_b64: list[str] | None = None,
+    cookies_list: list[dict[str, Any]] | None = None,
+    persist_cookies: bool = True,
+) -> dict[str, Any]:
+    import gemini_webapi.utils.get_access_token as gat
+    from gemini_webapi import GeminiClient
+
+    gat.load_browser_cookies = lambda **kw: {}
+
+    stored = cookies_list if cookies_list is not None else load_stored_cookies()
+    by_name = {
+        str(c.get("name") or ""): str(c.get("value") or "")
+        for c in stored
+        if str(c.get("domain") or "") in (".google.com", "gemini.google.com", ".gemini.google.com")
+    }
+    psid = by_name.get("__Secure-1PSID", "")
+    psidts = by_name.get("__Secure-1PSIDTS", "")
+    if not psid:
+        raise RuntimeError("GEMINI_WEB_COOKIES_INVALID")
+
+    client = GeminiClient(psid, psidts)
+    for c in stored:
+        try:
+            client._cookies.set(
+                str(c["name"]),
+                str(c["value"]),
+                domain=str(c.get("domain") or ".google.com"),
+                path=str(c.get("path") or "/"),
+                secure=bool(c.get("secure")),
+            )
+        except Exception:
+            continue
+
+    try:
+        await asyncio.wait_for(
+            client.init(timeout=120, watchdog_timeout=120, auto_close=False, auto_refresh=False),
+            timeout=30,
+        )
+        with tempfile.TemporaryDirectory(prefix="gift-webapi-txt-") as td:
+            ref_files = _prepare_reference_files(td, reference_images_b64 or [])
+            resp = None
+            for attempt in range(2):
+                resp = await asyncio.wait_for(
+                    client.generate_content(prompt, files=ref_files or None),
+                    timeout=90,
+                )
+                txt = str(getattr(resp, "text", "") or "").strip()
+                if txt and not any(tok in txt.lower() for tok in OVERLOADED_TOKENS):
+                    break
+                if attempt == 0:
+                    await asyncio.sleep(2.5)
+
+        txt = str(getattr(resp, "text", "") or "").strip()
+        if not txt:
+            raise RuntimeError("GEMINI_WEB_NO_TEXT")
+        live_cookies = _merge_refreshed_cookies(stored, getattr(client.client, "cookies", None))
+        if persist_cookies:
+            try:
+                save_stored_cookies(live_cookies)
+            except Exception as save_err:
+                print(f"[gift-gemini-webapi] cookie refresh save skipped: {save_err}", flush=True)
+        return {"text": txt, "model": PROVIDER}
+    finally:
+        try:
+            await client.close()
+        except Exception:
+            pass
+
+
+def generate_text(
+    prompt: str,
+    *,
+    reference_images_b64: list[str] | None = None,
+    cookies_list: list[dict[str, Any]] | None = None,
+    persist_cookies: bool = True,
+) -> dict[str, Any]:
+    """Synchronous text/JSON script generator using Google AI Ultra web cookies in Modal Dict."""
+    return asyncio.run(
+        _generate_text_async(
+            prompt,
+            reference_images_b64=reference_images_b64,
+            cookies_list=cookies_list,
+            persist_cookies=persist_cookies,
+        )
+    )
 
 
 def generate_image(

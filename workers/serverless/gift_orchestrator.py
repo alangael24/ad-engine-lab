@@ -375,6 +375,25 @@ Devuelve SOLO JSON válido con esta estructura exacta:
   ]
 }}
 """
+    # 1. Primary ($0 MXN): Google AI Ultra subscription via Modal Dict cookies (`gift_gemini_webapi`)
+    try:
+        from gift_gemini_webapi import generate_text as generate_web_text
+        web_res = generate_web_text(
+            prompt,
+            reference_images_b64=[p["b64"] for p in photos[:4]] or None,
+        )
+        raw_txt = str(web_res.get("text") or "").strip()
+        s_idx, e_idx = raw_txt.find("{"), raw_txt.rfind("}")
+        if s_idx >= 0 and e_idx > s_idx:
+            parsed = json.loads(raw_txt[s_idx : e_idx + 1])
+            raw_scenes = parsed.get("scenes") or []
+            if len(raw_scenes) >= max(6, scene_count // 2):
+                print(f"[gift-orchestrator] Script generated via Google AI Ultra (gemini_webapi): {len(raw_scenes)} scenes", flush=True)
+                return _normalize_gift_plan(parsed, scene_count=scene_count, aspect_ratio=aspect_ratio, photos=photos)
+    except Exception as web_err:
+        print(f"[gift-orchestrator] gemini_webapi script failed ({web_err}), falling back to Gemini API", flush=True)
+
+    # 2. Automatic resilient fallback: Gemini API (`GEMINI_API_KEY`)
     if gemini_api_key:
         parts: list[dict[str, Any]] = []
         for idx, p in enumerate(photos[:6]):
@@ -951,12 +970,34 @@ def run_gift_prepare_preview(
         voice_id = str(payload.get("voiceId") or (os.environ.get("MINIMAX_GIFT_VOICE_ID", "") if voice_provider == "minimax" else default_qwen_voice)).strip()
         voice_speed = float(payload.get("voiceSpeed") or (0.86 if voice_provider == "minimax" else 1.0))
 
-        default_img_provider = "nano_banana" if gemini_key else ("h3_image" if (h3_image_fn is not None or h3_image_batch_fn is not None) else "nano_banana")
+        default_img_provider = "gemini_web"
         image_provider = str(payload.get("imageProvider") or default_img_provider).strip().lower()
         use_h3_image = image_provider == "h3_image" and (h3_image_fn is not None or h3_image_batch_fn is not None)
+        use_gemini_web = image_provider == "gemini_web"
         img_caller = image_fn or call_nano_banana
         style_anchor_b64 = load_pixar_style_anchor_b64()
         base_prefix = f"gift-pipeline/{order_id}/{run_id}"
+
+        def _gen_ultra_or_api(prompt_txt: str, ar: str, refs_list: list[str] | None) -> dict[str, Any]:
+            if use_gemini_web and image_fn is None:
+                try:
+                    from gift_gemini_webapi import generate_image as generate_web_image
+                    return generate_web_image(
+                        prompt_txt,
+                        aspect_ratio=ar,
+                        reference_images_b64=refs_list or None,
+                    )
+                except Exception as web_err:
+                    print(f"[gift-orchestrator] gemini_webapi image failed ({web_err}), falling back to Nano Banana API", flush=True)
+                    if not gemini_key:
+                        raise
+            return img_caller(
+                prompt_txt,
+                gemini_api_key=gemini_key,
+                aspect_ratio=ar,
+                resolution="1K",
+                reference_images_b64=refs_list or None,
+            )
 
         # 1. Generate Disney/Pixar Theatrical Fairytale Cast Reference Sheet from real photos
         cast_refs = [p["b64"] for p in photos[:4]]
@@ -981,13 +1022,7 @@ def run_gift_prepare_preview(
             cast_bytes = base64.b64decode(cast_b64)
             cast_mime = "image/jpeg"
         else:
-            cast_res = img_caller(
-                cast_full_prompt,
-                gemini_api_key=gemini_key,
-                aspect_ratio="16:9",
-                resolution="1K",
-                reference_images_b64=cast_refs[:4] or None,
-            )
+            cast_res = _gen_ultra_or_api(cast_full_prompt, "16:9", cast_refs[:4] or None)
             cast_bytes = cast_res["image_bytes"]
             cast_b64 = cast_res["image_b64"]
             cast_mime = cast_res.get("mime_type") or "image/png"
@@ -1075,18 +1110,13 @@ def run_gift_prepare_preview(
             else:
                 def _gen_scene_still(sc: dict[str, Any]) -> tuple[int, str, str]:
                     refs, p_txt = _scene_refs_and_prompt(sc)
-                    res = img_caller(
-                        p_txt,
-                        gemini_api_key=gemini_key,
-                        aspect_ratio=aspect_ratio,
-                        resolution="1K",
-                        reference_images_b64=refs or None,
-                    )
+                    res = _gen_ultra_or_api(p_txt, aspect_ratio, refs or None)
                     spath = f"{base_prefix}/still_{sc['index']:02d}_v1.jpg"
                     db.upload_storage("studio-media", spath, res["image_bytes"], res.get("mime_type") or "image/png")
-                    return sc["index"], spath, str(res.get("model") or "nano_banana")
+                    return sc["index"], spath, str(res.get("model") or ("gemini_web" if use_gemini_web else "nano_banana"))
 
-                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as img_pool:
+                img_workers = 2 if use_gemini_web else 4
+                with concurrent.futures.ThreadPoolExecutor(max_workers=img_workers) as img_pool:
                     for idx_s, spath, mdl in img_pool.map(_gen_scene_still, scenes):
                         still_by_idx[idx_s] = (spath, mdl)
 
