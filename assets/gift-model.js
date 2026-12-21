@@ -27,12 +27,12 @@ export function giftRequest(raw,photos=[]){
  const packageCode=raw.package||'gift_60'; if(!['gift_60','gift_120'].includes(packageCode))throw Error('Elige una película de uno o dos minutos.');
  const targetDuration=packageCode==='gift_120'?120:60;
  const recipient=field(raw,'recipient',80,true),names=field(raw,'names',120)||field(raw,'additionalNames',120),memory1=field(raw,'memory1',300,true),memory2=field(raw,'memory2',300),memory3=field(raw,'memory3',300),message=field(raw,'message',300),avoid=field(raw,'avoid',160),familyExtras=field(raw,'familyExtras',240);
- const includeKids=raw.includeKids==='yes',includePets=raw.includePets==='yes';
+ const includeKids=raw.includeKids==='yes',includePets=raw.includePets==='yes',includeCats=raw.includeCats==='yes';
  const relationship=raw.relationship||'',emotion=raw.emotion||'';
  if((relationship&&!Object.hasOwn(GIFT_RELATIONSHIPS,relationship))||(emotion&&!Object.hasOwn(GIFT_EMOTIONS,emotion)))throw Error('Revisa la relación y la emoción de tu historia.');
  if(!Object.hasOwn(GIFT_OCCASIONS,raw.occasion)||!Object.hasOwn(GIFT_TONES,raw.tone)||raw.look!=='3d'||!['9:16','16:9'].includes(raw.ratio))throw Error('Revisa las opciones de tu película.');
  if(photos.length>10||photos.some(p=>!p.id||!p.label?.trim()||p.label.length>100))throw Error('Añade hasta diez fotos e indica quién aparece en cada una.');
- const extrasParts=[includeKids&&'hijos/familia',includePets&&'perros/mascotas'].filter(Boolean);
+ const extrasParts=[includeKids&&'hijos/familia',includePets&&'perro(s)',includeCats&&'gato(s)'].filter(Boolean);
  const extrasLine=(extrasParts.length||familyExtras)?`Integrantes adicionales a incluir (${extrasParts.join(' y ')||'familia/mascotas'}): ${familyExtras||'incluidos en las fotos de referencia'}.`:'';
  const idea=[`PELÍCULA PERSONALIZADA PARA REGALAR. Para: ${recipient}. ${raw.names?'Protagonistas y pronunciación':'Otros protagonistas y pronunciación'}: ${names||'No indicados'}. Ocasión: ${GIFT_OCCASIONS[raw.occasion]}. Tono: ${GIFT_TONES[raw.tone]}.`,
  relationship&&`Relación con quien regala: ${GIFT_RELATIONSHIPS[relationship]}.`,emotion&&`Emoción que debe transmitir: ${GIFT_EMOTIONS[emotion]}.`,

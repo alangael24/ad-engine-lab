@@ -24,7 +24,7 @@ const PLAN_META = {
   gift_60: { amount: 300, label: 'Un recuerdo especial · 1 minuto', btn: 'Desbloquear mi película · $300 MXN →' },
 };
 
-const MEMORY_PHOTO_TAGS = ['Hijos / Familia', 'Mascota 🐶', 'Viaje', 'Cita', 'Celebración', 'Día juntos'];
+const MEMORY_PHOTO_TAGS = ['Hijos / Familia', 'Perro 🐶', 'Gato 🐱', 'Viaje', 'Cita', 'Celebración', 'Día juntos'];
 const MAX_EXTRA_PHOTOS = 9;
 const MAX_TOTAL_PHOTOS = 10;
 
@@ -434,7 +434,7 @@ function buildBackendPhotosList() {
   }
   memoryPhotos.slice(0, MAX_EXTRA_PHOTOS).forEach((mp, idx) => {
     const desc = [mp.tag, mp.note].filter((s) => String(s || '').trim()).join(' — ').trim();
-    const isPersonOrPet = mp.tag === 'Hijos / Familia' || mp.tag === 'Mascota 🐶';
+    const isPersonOrPet = mp.tag === 'Hijos / Familia' || mp.tag === 'Perro 🐶' || mp.tag === 'Gato 🐱';
     const prefix = isPersonOrPet ? mp.tag : `Recuerdo real ${idx + 1}`;
     out.push({
       file: mp.file,
@@ -527,7 +527,7 @@ function paintPhotosUI() {
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = 60;
-    input.placeholder = 'Ej. Mis hijos Mateo y Sofía / Mi perro Max / Viaje a Oaxaca';
+    input.placeholder = 'Ej. Mis hijos Mateo y Sofía / Mi perro Max / Mi gata Luna / Viaje a Oaxaca';
     input.value = mp.note || '';
     input.oninput = () => {
       mp.note = input.value;
@@ -564,15 +564,13 @@ function paintPhotosUI() {
   const memSub = $('#memory-section-sub');
   if (memSub) {
     const hasKids = form.elements.includeKids?.value === 'yes';
-    const hasPets = form.elements.includePets?.value === 'yes';
-    if (hasKids && hasPets) {
-      memSub.textContent = 'Sube aquí las fotos de tus hijos, tus perros/mascotas y cualquier recuerdo especial (puedes seleccionar varias a la vez, hasta 9 fotos).';
-    } else if (hasKids) {
-      memSub.textContent = 'Sube aquí las fotos de tus hijos / familia y cualquier recuerdo especial (puedes seleccionar varias a la vez, hasta 9 fotos).';
-    } else if (hasPets) {
-      memSub.textContent = 'Sube aquí las fotos de tus perros/mascotas y cualquier recuerdo especial (puedes seleccionar varias a la vez, hasta 9 fotos).';
+    const hasDogs = form.elements.includePets?.value === 'yes';
+    const hasCats = form.elements.includeCats?.value === 'yes';
+    const picked = [hasKids && 'tus hijos / familia', hasDogs && 'tu(s) perro(s)', hasCats && 'tu(s) gato(s)'].filter(Boolean);
+    if (picked.length) {
+      memSub.textContent = `Sube aquí las fotos de ${picked.join(', ')} y cualquier recuerdo especial (puedes seleccionar varias a la vez, hasta 9 fotos).`;
     } else {
-      memSub.textContent = 'Sube fotos de tus hijos, mascotas, familia o momentos especiales (puedes elegir varias a la vez). Entre más fotos tengamos, mejor queda cada rostro y escena en 3D.';
+      memSub.textContent = 'Sube fotos de tus hijos, perros, gatos, familia o momentos especiales (puedes elegir varias a la vez). Entre más fotos tengamos, mejor queda cada rostro y escena en 3D.';
     }
   }
 
@@ -886,35 +884,42 @@ $('#dedication-custom-continue').addEventListener('click', () => {
   goStep(5);
 });
 
-// Step 5: Kids & Pets toggle chips
+// Step 5: Kids, Dogs & Cats toggle chips
 function syncFamilyExtraChips() {
   const kidsOn = form.elements.includeKids?.value === 'yes';
-  const petsOn = form.elements.includePets?.value === 'yes';
+  const dogsOn = form.elements.includePets?.value === 'yes';
+  const catsOn = form.elements.includeCats?.value === 'yes';
+  const anyExtra = kidsOn || dogsOn || catsOn;
   $('#chip-include-kids')?.setAttribute('aria-pressed', String(kidsOn));
-  $('#chip-include-pets')?.setAttribute('aria-pressed', String(petsOn));
-  $('#chip-only-us')?.setAttribute('aria-pressed', String(!kidsOn && !petsOn));
+  $('#chip-include-dogs')?.setAttribute('aria-pressed', String(dogsOn));
+  $('#chip-include-cats')?.setAttribute('aria-pressed', String(catsOn));
+  $('#chip-only-us')?.setAttribute('aria-pressed', String(!anyExtra));
   const wrap = $('#family-extras-wrap');
-  if (wrap) wrap.hidden = !kidsOn && !petsOn;
-  if (kidsOn || petsOn) {
+  if (wrap) wrap.hidden = !anyExtra;
+  if (anyExtra) {
     selectedPlan = 'gift_120';
   }
 }
 
 $('#chip-include-kids')?.addEventListener('click', () => {
-  const cur = form.elements.includeKids.value === 'yes';
-  form.elements.includeKids.value = cur ? 'no' : 'yes';
+  form.elements.includeKids.value = form.elements.includeKids.value === 'yes' ? 'no' : 'yes';
   syncFamilyExtraChips();
   persistState();
 });
-$('#chip-include-pets')?.addEventListener('click', () => {
-  const cur = form.elements.includePets.value === 'yes';
-  form.elements.includePets.value = cur ? 'no' : 'yes';
+$('#chip-include-dogs')?.addEventListener('click', () => {
+  form.elements.includePets.value = form.elements.includePets.value === 'yes' ? 'no' : 'yes';
+  syncFamilyExtraChips();
+  persistState();
+});
+$('#chip-include-cats')?.addEventListener('click', () => {
+  form.elements.includeCats.value = form.elements.includeCats.value === 'yes' ? 'no' : 'yes';
   syncFamilyExtraChips();
   persistState();
 });
 $('#chip-only-us')?.addEventListener('click', () => {
   form.elements.includeKids.value = 'no';
   form.elements.includePets.value = 'no';
+  form.elements.includeCats.value = 'no';
   if (form.elements.familyExtras) form.elements.familyExtras.value = '';
   syncFamilyExtraChips();
   persistState();
@@ -1224,9 +1229,9 @@ async function hydrate() {
       if (!sp?.file) continue;
       const objUrl = sp.url || URL.createObjectURL(sp.file);
       const lbl = String(sp.label || '');
-      if (lbl.startsWith('Recuerdo real') || lbl.startsWith('Hijos / Familia') || lbl.startsWith('Mascota')) {
+      if (lbl.startsWith('Recuerdo real') || lbl.startsWith('Hijos / Familia') || lbl.startsWith('Perro') || lbl.startsWith('Gato') || lbl.startsWith('Mascota')) {
         if (memoryPhotos.length < MAX_EXTRA_PHOTOS) {
-          const inferredTag = lbl.startsWith('Hijos / Familia') ? 'Hijos / Familia' : lbl.startsWith('Mascota') ? 'Mascota 🐶' : '';
+          const inferredTag = lbl.startsWith('Hijos / Familia') ? 'Hijos / Familia' : lbl.startsWith('Gato') ? 'Gato 🐱' : (lbl.startsWith('Perro') || lbl.startsWith('Mascota')) ? 'Perro 🐶' : '';
           memoryPhotos.push({ file: sp.file, url: objUrl, info: 'Foto guardada ✓', tag: inferredTag, note: '' });
         }
       } else if (!facePhoto) {

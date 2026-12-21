@@ -166,7 +166,8 @@ export function buildFallbackPreviewCopy(fields = {}) {
   const familyExtras = cleanText(fields.familyExtras || '', 240);
   const includeKids = fields.includeKids === 'yes';
   const includePets = fields.includePets === 'yes';
-  const extrasHint = [includeKids && 'their children', includePets && 'their beloved dogs/pets'].filter(Boolean).join(' and ');
+  const includeCats = fields.includeCats === 'yes';
+  const extrasHint = [includeKids && 'their children', includePets && 'their beloved dog(s)', includeCats && 'their beloved cat(s)'].filter(Boolean).join(', ');
 
   const posterPrompt = [
     `Medium-close waist-up theatrical movie poster framing featuring ${recipient}${additional ? ` and ${additional}` : ''}${relationLabel ? ` (${relationLabel})` : ''}${extrasHint ? ` together with ${extrasHint}${familyExtras ? ` (${familyExtras})` : ''}` : ''} standing close together side-by-side, looking straight toward the camera with warm, radiant, natural smiles.`,
@@ -203,6 +204,7 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
   const familyExtras = cleanText(fields.familyExtras, 240);
   const includeKids = fields.includeKids === 'yes';
   const includePets = fields.includePets === 'yes';
+  const includeCats = fields.includeCats === 'yes';
   const message = cleanText(fields.message, 300);
   const avoid = cleanText(fields.avoid, 160);
   const photoLabels = (photos || []).map((p) => cleanText(p.label, 80)).filter(Boolean);
@@ -223,8 +225,8 @@ export async function generateStoryTeaser(env, fields, photos = [], { fetchImpl 
     '',
     `Destinatario: ${recipient}`,
     additional ? `Otros protagonistas: ${additional}` : '',
-    (includeKids || includePets || familyExtras)
-      ? `Hijos y/o mascotas a incluir: ${[includeKids && 'hijos', includePets && 'perros/mascotas'].filter(Boolean).join(' y ')}${familyExtras ? ` — ${familyExtras}` : ''}`
+    (includeKids || includePets || includeCats || familyExtras)
+      ? `Hijos, perros y/o gatos a incluir: ${[includeKids && 'hijos', includePets && 'perro(s)', includeCats && 'gato(s)'].filter(Boolean).join(', ')}${familyExtras ? ` — ${familyExtras}` : ''}`
       : '',
     `Relación: ${relationship}`,
     `Ocasión: ${occasion}`,
