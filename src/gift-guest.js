@@ -54,12 +54,16 @@ export async function guestGet(context){try{
     const payment=await searchApprovedByOrder(context.env,`gift_${c.id}`);
     if(payment){
      const fulfilled=await fulfillGuestMercadoPago(db,context.env,payment,{waitUntil:context.waitUntil?.bind(context)});
-     if(fulfilled?.orderId)return json({orderId:fulfilled.orderId,pending:false});
+     if(fulfilled?.orderId){
+      const planMeta=VIDEO_PACKAGES[c.plan];
+      return json({orderId:fulfilled.orderId,pending:false,checkoutId:c.id,plan:c.plan,amountTotal:(planMeta?.amount||0)*100,currency:'mxn',eventId:`mp_gift_${c.id}`});
+     }
      c=await one(db,'gift_guest_checkouts','access_token',token);
     }
    }catch(err){console.error('[gift-guest] mp reconcile failed:',err?.message||err);}
   }
-  return json({orderId:c.order_id,pending:!c.order_id});
+  const planMeta=VIDEO_PACKAGES[c.plan];
+  return json({orderId:c.order_id,pending:!c.order_id,checkoutId:c.id,plan:c.plan,amountTotal:(planMeta?.amount||0)*100,currency:'mxn',eventId:c.checkout_session_id||`mp_gift_${c.id}`});
  }
  const {db,d}=await draftContext(context);
  if(url.searchParams.has('preview')){
@@ -212,7 +216,7 @@ export async function fulfillGuest(db,event,session,plan,paymentLinkId){
    }
   }catch(err){console.error('[gift-guest] carry precheckout poster failed:',err?.message||err);}
  }
- return fulfilled;
+ return {...fulfilled,whatsapp:d?.fields?.whatsapp||''};
 }
 
 export async function fulfillGuestMercadoPago(db,env,payment,{waitUntil=null,fetchImpl=fetch}={}){
@@ -249,6 +253,7 @@ export async function fulfillGuestMercadoPago(db,env,payment,{waitUntil=null,fet
   const postWork=sendMetaPurchaseEvent(env,{
    eventId:`mp_gift_${checkoutId}`,
    email,
+   phone:fulfilled?.whatsapp||'',
    valueMxn:plan.amount,
    planCode:plan.code,
    planName:plan.name,

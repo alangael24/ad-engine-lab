@@ -34,6 +34,7 @@ export async function sendMetaPurchaseEvent(
   {
     eventId,
     email,
+    phone = '',
     userId = null,
     valueMxn,
     planCode,
@@ -53,14 +54,19 @@ export async function sendMetaPurchaseEvent(
     return { sent: false, skipped: true };
   }
 
-  const [emHash, extHash, countryHash] = await Promise.all([
+  const cleanPhone = String(phone || '').replace(/\D+/g, '');
+  const normalizedPhone = cleanPhone.length === 10 ? `52${cleanPhone}` : cleanPhone;
+
+  const [emHash, phHash, extHash, countryHash] = await Promise.all([
     sha256Hex(email),
+    normalizedPhone.length >= 10 ? sha256Hex(normalizedPhone) : Promise.resolve(null),
     userId ? sha256Hex(userId) : Promise.resolve(null),
     sha256Hex('mx'),
   ]);
 
   const userData = {
     ...(emHash ? { em: [emHash] } : {}),
+    ...(phHash ? { ph: [phHash] } : {}),
     ...(extHash ? { external_id: [extHash] } : {}),
     ...(countryHash ? { country: [countryHash] } : {}),
     ...(fbp ? { fbp } : {}),

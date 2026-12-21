@@ -1,6 +1,7 @@
 import {apiRequest as accountRequest} from './auth-client.js';
 import {whatsappPhone} from './gift-whatsapp-model.js';
 import {privateAccess} from './gift-guest-client.js';
+import {trackGiftPurchase} from './gift-tracking.js';
 const incoming=privateAccess();let access=incoming||sessionStorage.getItem('gift-order-access');
 if(incoming)sessionStorage.setItem('gift-order-access',incoming);
 // An explicit account order URL always uses account authentication.
@@ -11,7 +12,7 @@ const $=s=>document.querySelector(s);let id=new URLSearchParams(location.search)
 const states={received:'¡Pago confirmado! Ya estamos produciendo tu película animada 3D de forma automática. Normalmente tarda de 5 a 10 minutos; esta página se actualiza sola y también te enviaremos el enlace por correo.',script_ready:'Tu guion está listo. Estamos continuando con la producción de tu película (o revísalo aquí si deseas ajustarlo).',approved:'Guion listo. Estamos animando las escenas 3D de tu película. Normalmente tarda unos minutos.',producing:'Estamos animando y montando tu película 3D con música y narración. Esta página se actualiza sola en cuanto esté lista.',ready:'¡Tu película está lista! Descárgala abajo para verla en celular o TV.',cancelled:'Este pedido fue cancelado. Los segundos reservados se liberaron.'};
 function say(t){$('#order-status').textContent=t;}
 async function refresh(){clearTimeout(timer);try{
- if(access&&!id){const response=await fetch('/api/gift-guest?order=1',{headers:{'x-gift-access':access}}),info=await response.json();if(!response.ok)throw Error(info.error);if(!info.orderId){say('Confirmando tu pago… No necesitas volver a pagar.');timer=setTimeout(refresh,4000);return;}id=info.orderId;}
+ if(access&&!id){const response=await fetch('/api/gift-guest?order=1',{headers:{'x-gift-access':access}}),info=await response.json();if(!response.ok)throw Error(info.error);if(!info.orderId){say('Confirmando tu pago… No necesitas volver a pagar.');timer=setTimeout(refresh,4000);return;}id=info.orderId;if(info.plan&&info.eventId&&info.amountTotal){trackGiftPurchase({plan:info.plan,ready:true,paymentStatus:'paid',amountTotal:info.amountTotal,currency:info.currency||'mxn'},info.eventId);}}
  const r=await apiRequest('/api/gift-orders'+(id?'?id='+encodeURIComponent(id):''));
  $('#admin-link').hidden=!r.canAdmin;
  if(!id){say(r.orders.length?'Abre una película para ver su avance.':'Todavía no has enviado una historia.');const list=$('#order-list');list.replaceChildren();for(const o of r.orders){const a=document.createElement('a');a.className='order-list-item';a.href='/regalos/pedido/?id='+o.id;a.textContent=`${o.title} — ${o.personalization?.state==='pending'?'Pagado · pendiente de personalizar':states[o.status]}`;list.append(a);}return;}

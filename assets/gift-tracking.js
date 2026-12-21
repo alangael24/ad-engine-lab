@@ -16,7 +16,8 @@ export function trackGiftCheckout(plan, url, win = window) {
   } catch { /* Tracking must never prevent payment. */ }
 }
 export function trackGiftPurchase(data, sessionId, win = window) {
-  if (!giftEventData(data.plan) || !data.ready || data.paymentStatus !== 'paid' || !/^cs_live_[a-zA-Z0-9_]+$/.test(sessionId) || !Number.isFinite(data.amountTotal) || data.amountTotal <= 0 || !/^[a-z]{3}$/i.test(data.currency || '')) return false;
+  const validId = /^(cs_live_[a-zA-Z0-9_]+|mp_(gift|ord)_[a-zA-Z0-9_-]+)$/.test(String(sessionId || ''));
+  if (!giftEventData(data.plan) || !data.ready || data.paymentStatus !== 'paid' || !validId || !Number.isFinite(data.amountTotal) || data.amountTotal <= 0 || !/^[a-z]{3}$/i.test(data.currency || '')) return false;
   const key = `meta_purchase_${sessionId}`;
   try {
     if (win.localStorage.getItem(key)) return false;
