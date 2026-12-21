@@ -375,25 +375,7 @@ Devuelve SOLO JSON válido con esta estructura exacta:
   ]
 }}
 """
-    # 1. Primary ($0 MXN): Google AI Ultra subscription via Modal Dict cookies (`gift_gemini_webapi`)
-    try:
-        from gift_gemini_webapi import generate_text as generate_web_text
-        web_res = generate_web_text(
-            prompt,
-            reference_images_b64=[p["b64"] for p in photos[:4]] or None,
-        )
-        raw_txt = str(web_res.get("text") or "").strip()
-        s_idx, e_idx = raw_txt.find("{"), raw_txt.rfind("}")
-        if s_idx >= 0 and e_idx > s_idx:
-            parsed = json.loads(raw_txt[s_idx : e_idx + 1])
-            raw_scenes = parsed.get("scenes") or []
-            if len(raw_scenes) >= max(6, scene_count // 2):
-                print(f"[gift-orchestrator] Script generated via Google AI Ultra (gemini_webapi): {len(raw_scenes)} scenes", flush=True)
-                return _normalize_gift_plan(parsed, scene_count=scene_count, aspect_ratio=aspect_ratio, photos=photos)
-    except Exception as web_err:
-        print(f"[gift-orchestrator] gemini_webapi script failed ({web_err}), falling back to Gemini API", flush=True)
-
-    # 2. Automatic resilient fallback: Gemini API (`GEMINI_API_KEY`)
+    # Official Gemini API (zero cookies — billed against Google AI Ultra monthly Cloud credits)
     if gemini_api_key:
         parts: list[dict[str, Any]] = []
         for idx, p in enumerate(photos[:6]):
@@ -950,16 +932,38 @@ def run_gift_prepare_preview(
                 ).strip(),
             ]
             effective_brief["idea"] = "\n".join(line for line in extra_lines if line)
-        plan = _generate_gift_plan_with_gemini(
-            brief=effective_brief,
-            target_seconds=target_seconds,
-            aspect_ratio=aspect_ratio,
-            photos=photos,
-            customer_note=str(order.get("customer_note") or ""),
-            existing_script=str(order.get("script") or ""),
-            gemini_api_key=gemini_key,
-            http_json_fn=http_json_fn,
-        )
+        hermes_ultra_plan = (ctx["project"].get("data") or {}).get("hermesUltraPlan")
+        order_rev = int(order.get("revision") or 0)
+        scene_count = resolve_gift_scene_count(target_seconds)
+        script_provider = "gemini_api"
+        if (
+            isinstance(hermes_ultra_plan, dict)
+            and len(hermes_ultra_plan.get("scenes") or []) >= max(6, scene_count // 2)
+            and int(hermes_ultra_plan.get("revision", order_rev)) >= order_rev
+            and not payload.get("forceRegenerateScript")
+        ):
+            print(
+                f"[gift-orchestrator] Using pre-written Google AI Ultra script from Hermes ({hermes_ultra_plan.get('model') or 'gemini-4-neon'})",
+                flush=True,
+            )
+            plan = _normalize_gift_plan(
+                hermes_ultra_plan,
+                scene_count=scene_count,
+                aspect_ratio=aspect_ratio,
+                photos=photos,
+            )
+            script_provider = "hermes_google_ai_ultra"
+        else:
+            plan = _generate_gift_plan_with_gemini(
+                brief=effective_brief,
+                target_seconds=target_seconds,
+                aspect_ratio=aspect_ratio,
+                photos=photos,
+                customer_note=str(order.get("customer_note") or ""),
+                existing_script=str(order.get("script") or ""),
+                gemini_api_key=gemini_key,
+                http_json_fn=http_json_fn,
+            )
 
         # Voice selection: default to Santiago (`latam_cine_mx`) on Qwen3-TTS unless explicitly overridden
         default_qwen_voice = DEFAULT_GIFT_VOICE_WARM
@@ -970,7 +974,7 @@ def run_gift_prepare_preview(
         voice_id = str(payload.get("voiceId") or (os.environ.get("MINIMAX_GIFT_VOICE_ID", "") if voice_provider == "minimax" else default_qwen_voice)).strip()
         voice_speed = float(payload.get("voiceSpeed") or (0.86 if voice_provider == "minimax" else 1.0))
 
-        default_img_provider = "gemini_web"
+        default_img_provider = "nano_banana"
         image_provider = str(payload.get("imageProvider") or default_img_provider).strip().lower()
         use_h3_image = image_provider == "h3_image" and (h3_image_fn is not None or h3_image_batch_fn is not None)
         use_gemini_web = image_provider == "gemini_web"
@@ -1153,6 +1157,7 @@ def run_gift_prepare_preview(
                     "sceneCount": len(scenes),
                     "photoCount": len(photos),
                     "imageProvider": "h3_image" if use_h3_image else "nano_banana",
+                    "scriptProvider": script_provider,
                     "styleAnchorUsed": bool(style_anchor_b64),
                     "voiceProvider": voice_provider,
                 },
