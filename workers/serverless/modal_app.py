@@ -186,7 +186,7 @@ def _boot_comfy_server():
     scaledown_window=5,   # Cuts idle GPU tail (-75% vs 20s) — batches execute in 1 RPC ($0.00/hr after 5s)
     max_containers=10,    # Up to 10 parallel GPUs (5 simultaneous 60s ads on 2x H100 each!)
     retries=0,            # Never auto-retry crashing GPU jobs in a hidden burn loop
-    timeout=480,          # Hard 8-min kill-switch per H100 batch
+    timeout=1800,         # 30-min cap for single-H100 12-clip (60s) & 24-clip (120s) gift movie batches
     secrets=[modal.Secret.from_name("creativerush-worker-secrets")],
 )
 class H3LightX2VWorker:
@@ -278,7 +278,7 @@ class H3LightX2VWorker:
     scaledown_window=30,
     max_containers=4,
     retries=0,
-    timeout=480,
+    timeout=1800,
     secrets=[modal.Secret.from_name("creativerush-worker-secrets")],
 )
 class H3VideoWorker:
@@ -553,7 +553,7 @@ class Ideogram46Worker:
     scaledown_window=65,  # Stay warm across consecutive previews & QC regens, $0.00/hr idle after 65s
     max_containers=10,
     retries=0,
-    timeout=1500,         # Up to 25 min for full zero-click autopilot gift movies (Phase 1 + Phase 2)
+    timeout=1800,         # Up to 30 min for full zero-click autopilot gift movies (Phase 1 + Phase 2)
     secrets=[modal.Secret.from_name("creativerush-worker-secrets")],
 )
 class AdPipelineWorker:
