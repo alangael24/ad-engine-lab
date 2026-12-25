@@ -35,6 +35,8 @@ export async function sendMetaPurchaseEvent(
     eventId,
     email,
     phone = '',
+    firstName = '',
+    lastName = '',
     userId = null,
     valueMxn,
     planCode,
@@ -44,6 +46,7 @@ export async function sendMetaPurchaseEvent(
     clientIp = '',
     userAgent = '',
     eventSourceUrl = '',
+    actionSource = 'website',
     eventTime = Math.floor(Date.now() / 1000),
     fetchImpl = fetch,
   } = {},
@@ -57,9 +60,11 @@ export async function sendMetaPurchaseEvent(
   const cleanPhone = String(phone || '').replace(/\D+/g, '');
   const normalizedPhone = cleanPhone.length === 10 ? `52${cleanPhone}` : cleanPhone;
 
-  const [emHash, phHash, extHash, countryHash] = await Promise.all([
+  const [emHash, phHash, fnHash, lnHash, extHash, countryHash] = await Promise.all([
     sha256Hex(email),
     normalizedPhone.length >= 10 ? sha256Hex(normalizedPhone) : Promise.resolve(null),
+    sha256Hex(firstName),
+    sha256Hex(lastName),
     userId ? sha256Hex(userId) : Promise.resolve(null),
     sha256Hex('mx'),
   ]);
@@ -67,6 +72,8 @@ export async function sendMetaPurchaseEvent(
   const userData = {
     ...(emHash ? { em: [emHash] } : {}),
     ...(phHash ? { ph: [phHash] } : {}),
+    ...(fnHash ? { fn: [fnHash] } : {}),
+    ...(lnHash ? { ln: [lnHash] } : {}),
     ...(extHash ? { external_id: [extHash] } : {}),
     ...(countryHash ? { country: [countryHash] } : {}),
     ...(fbp ? { fbp } : {}),
@@ -81,7 +88,7 @@ export async function sendMetaPurchaseEvent(
         event_name: 'Purchase',
         event_time: Number(eventTime) || Math.floor(Date.now() / 1000),
         event_id: String(eventId),
-        action_source: 'website',
+        action_source: actionSource || 'website',
         ...(eventSourceUrl ? { event_source_url: eventSourceUrl } : {}),
         user_data: userData,
         custom_data: {

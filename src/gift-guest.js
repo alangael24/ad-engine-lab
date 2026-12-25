@@ -7,7 +7,7 @@ import {projectData} from '../assets/studio-model.js';
 import {VIDEO_PACKAGES} from './video-packages.js';
 import {createGiftPreference,mercadoPagoEnabled,searchApprovedByOrder} from './mercadopago.js';
 import {extractMetaCookies,sendMetaPurchaseEvent} from './meta-capi.js';
-import {maybeAutoDispatchGiftPreview} from './gift-pipeline.js';
+import {dispatchGiftModalAction,maybeAutoDispatchGiftPreview} from './gift-pipeline.js';
 import {generateOrGetDraftPreview,readDraftPreview} from './gift-preview.js';
 
 const TOKEN=/^[a-f0-9]{64}$/;
@@ -16,7 +16,7 @@ export const randomToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32
 export async function digest(value){const bytes=typeof value==='string'?new TextEncoder().encode(value):value;return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');}
 const fail=code=>{throw Error(code);};
 async function one(db,table,column,value){const q=await db.from(table).select('*').eq(column,value).maybeSingle();if(q.error)throw q.error;return q.data;}
-function stripPreviewField(fields){if(!fields||typeof fields!=='object')return {};const copy={...fields};delete copy._preview;return copy;}
+function stripPreviewField(fields){if(!fields||typeof fields!=='object')return {};const copy={...fields};delete copy._preview;delete copy._meta;delete copy._transferIntent;delete copy._resumeHash;delete copy._mpRejection;delete copy._mpRejections;delete copy._mpPaymentMeta;return copy;}
 
 export async function guestOrderContext(context,id){
  const token=context.request.headers.get('x-gift-access')||'';
@@ -29,8 +29,8 @@ export async function guestOrderContext(context,id){
 async function draftContext(context){
  const url=new URL(context.request.url),id=url.searchParams.get('draft'),token=context.request.headers.get('x-gift-draft')||'';
  if(!UUID.test(id||'')||!TOKEN.test(token))fail('GIFT_NOT_FOUND');
- const db=getSupabaseAdmin(context.env),d=await one(db,'gift_guest_drafts','id',id);
- if(!d||d.secret_hash!==await digest(token)||Date.parse(d.expires_at)<=Date.now())fail('GIFT_NOT_FOUND');
+ const db=getSupabaseAdmin(context.env),d=await one(db,'gift_guest_drafts','id',id),tokenHash=await digest(token);
+ if(!d||(d.secret_hash!==tokenHash&&d.fields?._resumeHash!==tokenHash)||Date.parse(d.expires_at)<=Date.now())fail('GIFT_NOT_FOUND');
  return {db,d,url};
 }
 function guestError(e){
@@ -87,6 +87,23 @@ export async function guestGet(context){try{
 export async function guestPost(context){try{
  if(!guestEnabled(context.env))return json({error:'El pago sin registro todavía no está disponible.',code:'GIFT_GUEST_DISABLED'},503);
  const url=new URL(context.request.url),db=getSupabaseAdmin(context.env);
+ if(url.searchParams.has('autopilot')){
+  const auth=String(context.request.headers.get('authorization')||'').trim();
+  const svcKey=String(context.env?.SUPABASE_SERVICE_ROLE_KEY||'').trim();
+  if(!svcKey||auth!==`Bearer ${svcKey}`)return json({error:'UNAUTHORIZED'},401);
+  const b=await readJson(context.request,4000);
+  if(!UUID.test(b.orderId||'')||!UUID.test(b.userId||''))fail('GIFT_INVALID');
+  const res=await dispatchGiftModalAction(context.env,'gift_autopilot',{
+   orderId:b.orderId,
+   userId:b.userId,
+   trigger:String(b.trigger||'agy_watcher'),
+   imageProvider:'nano_banana',
+   voiceId:'latam_cine_mx',
+   voiceSpeed:1.0,
+   subtitlesEnabled:true,
+  });
+  return json({ok:Boolean(res?.dispatched),...res},res?.dispatched?200:502);
+ }
  if(url.searchParams.has('create')){
   const b=await readJson(context.request,24000);
   if(!UUID.test(b.id||'')||!TOKEN.test(b.token||'')||!Array.isArray(b.photos))fail('GIFT_INVALID');
@@ -103,7 +120,21 @@ export async function guestPost(context){try{
    fail('GIFT_INVALID');
   }
   const ip=context.request.headers.get('cf-connecting-ip')||context.request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();if(!ip)fail('GIFT_INVALID');
-  await rpc(db,'gift_guest_create',{p_id:b.id,p_hash:secretHash,p_ip:await digest(ip),p_fields:cleanFields,p_photos:photos});
+  const {fbp:draftFbp,fbc:draftFbc}=extractMetaCookies(context.request);
+  const draftUa=context.request.headers.get('user-agent')||'';
+  const draftRef=context.request.headers.get('referer')||'';
+  const storedFields={
+   ...cleanFields,
+   _meta:{
+    ...(draftFbp?{fbp:draftFbp}:{}),
+    ...(draftFbc?{fbc:draftFbc}:{}),
+    clientIp:ip,
+    ...(draftUa?{userAgent:draftUa.slice(0,300)}:{}),
+    ...(draftRef?{eventSourceUrl:draftRef.slice(0,500)}:{}),
+    capturedAt:new Date().toISOString(),
+   },
+  };
+  await rpc(db,'gift_guest_create',{p_id:b.id,p_hash:secretHash,p_ip:await digest(ip),p_fields:storedFields,p_photos:photos});
   return json({id:b.id});
  }
  const {d}=await draftContext(context);
@@ -121,6 +152,28 @@ export async function guestPost(context){try{
   for(const p of d.photos){const info=await db.storage.from('studio-media').info(`gift-guests/${d.id}/${p.id}`);if(info.error||Number(info.data?.size)!==p.size)fail('GIFT_INVALID');}
   const result=await generateOrGetDraftPreview(db,context.env,d,{waitUntil:context.waitUntil?.bind(context)});
   return json(result,result.pending?202:200);
+ }
+ if(url.searchParams.has('intent')){
+  const b=await readJson(context.request,600);
+  const action=String(b?.action||'').trim();
+  if(!['open','copy_clabe','wa_click'].includes(action))fail('GIFT_INVALID');
+  const plan=['gift_60','gift_120'].includes(b?.plan)?b.plan:(d.fields?.package||'gift_120');
+  const nowIso=new Date().toISOString();
+  const prev=(d.fields&&typeof d.fields._transferIntent==='object'&&d.fields._transferIntent)?d.fields._transferIntent:{};
+  const nextIntent={
+   ...prev,
+   plan,
+   lastAction:action,
+   lastAt:nowIso,
+   count:Number(prev.count||0)+1,
+   ...(action==='open'&&!prev.openedAt?{openedAt:nowIso}:{}),
+   ...(action==='copy_clabe'?{copiedClabeAt:nowIso}:{}),
+   ...(action==='wa_click'?{waClickedAt:nowIso}:{}),
+  };
+  const nextFields={...(d.fields||{}),_transferIntent:nextIntent};
+  const up=await db.from('gift_guest_drafts').update({fields:nextFields}).eq('id',d.id);
+  if(up.error)throw up.error;
+  return json({ok:true,action,plan});
  }
  if(url.searchParams.has('checkout')){
   const b=await readJson(context.request,2500),plan=VIDEO_PACKAGES[b.plan];if(!['gift_60','gift_120'].includes(b.plan)||!plan)fail('GIFT_INVALID');
@@ -142,18 +195,29 @@ export async function guestPost(context){try{
   if(mercadoPagoEnabled(context.env)&&!forceStripe){
    const rawEmail=String(b.email||d.fields?.buyerEmail||'').trim();
    const email=rawEmail&&rawEmail.includes('@')?normalizeEmail(rawEmail):'';
-   const {fbp,fbc}=extractMetaCookies(context.request);
-   const clientIp=context.request.headers.get('cf-connecting-ip')||context.request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'';
-   const userAgent=context.request.headers.get('user-agent')||'';
+   const draftMeta=d.fields?._meta||{};
+   const {fbp:cookieFbp,fbc:cookieFbc}=extractMetaCookies(context.request);
+   const fbp=cookieFbp||draftMeta.fbp||'';
+   const fbc=cookieFbc||draftMeta.fbc||'';
+   const clientIp=context.request.headers.get('cf-connecting-ip')||context.request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||draftMeta.clientIp||'';
+   const userAgent=context.request.headers.get('user-agent')||draftMeta.userAgent||'';
    const reqOrigin=new URL(context.request.url).origin;
    const appUrl=String(context.env?.APP_URL||reqOrigin||'https://creativerushai.com').replace(/\/$/,'');
-   const eventSourceUrl=context.request.headers.get('referer')||`${appUrl}/regalos/crear/`;
+   const eventSourceUrl=context.request.headers.get('referer')||draftMeta.eventSourceUrl||`${appUrl}/regalos/crear/`;
+   const payerName=String(d.fields?.senderName||d.fields?.additionalNames||'').trim();
+   const payerPhone=String(d.fields?.whatsapp||'').trim();
+   const recipientName=String(d.fields?.recipient||'').trim();
+   const draftToken=String(context.request.headers.get('x-gift-draft')||'').trim();
    const pref=await createGiftPreference(context.env,{
     checkoutId:c.id,
     draftId:d.id,
+    draftToken:TOKEN.test(draftToken)?draftToken:'',
     accessToken:c.access_token,
     plan,
     email,
+    payerName,
+    payerPhone,
+    recipientName,
     appUrl,
     fbp,
     fbc,
@@ -249,6 +313,26 @@ export async function fulfillGuestMercadoPago(db,env,payment,{waitUntil=null,fet
  const giftOrderId=fulfilled?.orderId||fulfilled?.order_id||fulfilled?.id;
 
  if(fulfilled?.applied){
+  const draftId=String(meta.draft_id||'').trim();
+  if(UUID.test(draftId)){
+   try{
+    const dq=await db.from('gift_guest_drafts').select('id,fields').eq('id',draftId).maybeSingle();
+    if(!dq.error&&dq.data){
+     const nextFields={
+      ...(dq.data.fields||{}),
+      _mpPaymentMeta:{
+       paymentId:String(payment.id||''),
+       method:String(payment.payment_method_id||''),
+       type:String(payment.payment_type_id||''),
+       installments:Number(payment.installments||1),
+       amount:Number(payment.transaction_amount||0),
+       approvedAt:new Date().toISOString(),
+      },
+     };
+     await db.from('gift_guest_drafts').update({fields:nextFields}).eq('id',draftId);
+    }
+   }catch(err){console.error('[gift-guest] save _mpPaymentMeta failed:',err?.message||err);}
+  }
   const appUrl=String(env?.APP_URL||'https://creativerushai.com').replace(/\/$/,'');
   const postWork=sendMetaPurchaseEvent(env,{
    eventId:`mp_gift_${checkoutId}`,
@@ -270,7 +354,49 @@ export async function fulfillGuestMercadoPago(db,env,payment,{waitUntil=null,fet
 
  if(fulfilled?.applied&&giftOrderId&&env?.GIFT_AUTO_PIPELINE_ENABLED==='true'){
   const q=await db.from('gift_orders').select('id,user_id,status,personalization').eq('id',giftOrderId).maybeSingle();
-  if(!q.error&&q.data)maybeAutoDispatchGiftPreview({env,waitUntil},q.data);
+  if(!q.error&&q.data)maybeAutoDispatchGiftPreview({env,waitUntil},q.data,{db});
  }
  return fulfilled;
+}
+
+export async function recordGiftMercadoPagoRejection(db,payment){
+ try{
+  if(!payment)return {tracked:false,reason:'missing_payment'};
+  const meta=payment.metadata||{};
+  let draftId=String(meta.draft_id||'').trim();
+  const extRef=String(payment.external_reference||'').trim();
+  const checkoutId=extRef.startsWith('gift_')?extRef.slice(5):String(meta.checkout_id||'').trim();
+  if(!UUID.test(draftId)&&UUID.test(checkoutId)){
+   const cq=await db.from('gift_guest_checkouts').select('draft_id,order_id').eq('id',checkoutId).maybeSingle();
+   if(!cq.error&&cq.data){
+    if(cq.data.order_id)return {tracked:false,reason:'already_paid'};
+    draftId=String(cq.data.draft_id||'').trim();
+   }
+  }
+  if(!UUID.test(draftId))return {tracked:false,reason:'no_draft_id'};
+  const dq=await db.from('gift_guest_drafts').select('id,fields').eq('id',draftId).maybeSingle();
+  if(dq.error||!dq.data)return {tracked:false,reason:'draft_not_found'};
+  const curFields=dq.data.fields||{};
+  if(curFields._paidOrderId||curFields.paidOrderId)return {tracked:false,reason:'already_paid'};
+  const entry={
+   paymentId:String(payment.id||''),
+   checkoutId:UUID.test(checkoutId)?checkoutId:null,
+   status:String(payment.status||'rejected'),
+   statusDetail:String(payment.status_detail||''),
+   method:String(payment.payment_method_id||''),
+   type:String(payment.payment_type_id||''),
+   amount:Number(payment.transaction_amount||0),
+   plan:String(meta.plan||''),
+   rejectedAt:new Date().toISOString(),
+  };
+  const prevList=Array.isArray(curFields._mpRejections)?curFields._mpRejections:[];
+  const deduped=[...prevList.filter((x)=>String(x?.paymentId||'')!==entry.paymentId),entry].slice(-5);
+  const nextFields={...curFields,_mpRejection:entry,_mpRejections:deduped};
+  const up=await db.from('gift_guest_drafts').update({fields:nextFields}).eq('id',draftId);
+  if(up.error)throw up.error;
+  return {tracked:true,draftId,paymentId:entry.paymentId,statusDetail:entry.statusDetail};
+ }catch(err){
+  console.error('[gift-guest] recordGiftMercadoPagoRejection failed:',err?.message||err);
+  return {tracked:false,error:String(err?.message||err)};
+ }
 }

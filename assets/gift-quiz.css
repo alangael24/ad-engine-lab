@@ -211,7 +211,50 @@
 .reveal-status{font-size:13.5px;color:#72435e;margin:0 0 10px;min-height:0}
 .reveal-status:empty{display:none}
 .reveal-pay-btn{width:100%;font-size:17px;padding:17px 20px;border-radius:14px;font-weight:700;box-shadow:0 10px 26px #78445f33}
-.reveal-pay-meta{text-align:center;font-size:12.5px;color:#6f646e;margin:10px 0 16px}
+.reveal-pay-meta{text-align:center;font-size:12.5px;color:#6f646e;margin:10px 0 12px}
+
+.reveal-checkout-col{scroll-margin-top:76px}
+.reveal-pay-methods{display:flex;flex-direction:column}
+.reveal-card-pay-block{display:block}
+.reveal-failed-rescue{background:linear-gradient(180deg,#fffaf0,#fff5e4);border:1.5px solid #e6c27a;border-radius:14px;padding:12px 14px;margin:0 0 12px;color:#3d2a12}
+.reveal-failed-rescue-head{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.3;margin-bottom:4px}
+.reveal-failed-rescue-head strong{color:#2f1f0a}
+.reveal-failed-rescue p{margin:0;font-size:12.5px;line-height:1.4;color:#5a4122}
+.reveal-checkout-card.is-failed-rescue #reveal-checkout-form{display:flex;flex-direction:column}
+.reveal-checkout-card.is-failed-rescue .reveal-mini-summary{margin-bottom:10px;padding-bottom:10px}
+.reveal-checkout-card.is-failed-rescue .reveal-pay-methods{order:-2;margin-bottom:14px}
+.reveal-checkout-card.is-failed-rescue .reveal-plan-options{order:-1}
+.reveal-checkout-card.is-failed-rescue .reveal-transfer-wrap{order:-1;border:2px solid #1f9d55;background:#fff;box-shadow:0 10px 26px #1f9d551f;margin:0 0 10px}
+.reveal-checkout-card.is-failed-rescue .reveal-transfer-toggle{background:#f3fbf6;padding:10px 14px}
+.reveal-checkout-card.is-failed-rescue .reveal-transfer-toggle strong{color:#155d34}
+.reveal-checkout-card.is-failed-rescue .reveal-pay-btn{background:#fff;color:#6b3052;border:1.5px solid #d7c3cf;box-shadow:none;font-size:14px;padding:12px 16px}
+.reveal-checkout-card.is-failed-rescue .reveal-pay-btn:hover{background:#faf4f7}
+.reveal-checkout-card.is-failed-rescue .reveal-pay-meta{margin:6px 0 4px}
+.reveal-transfer-wrap{margin:0 0 16px;border:1.5px solid #e5d8e0;border-radius:14px;background:#fcf9fb;overflow:hidden;transition:border-color .15s}
+.reveal-transfer-wrap.is-open{border-color:#78445f;background:#fff}
+.reveal-transfer-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:none;border:0;text-align:left;cursor:pointer;color:#2e242e}
+.reveal-transfer-toggle:hover{background:#faf2f6}
+.reveal-transfer-toggle-main{display:flex;align-items:center;gap:10px;min-width:0}
+.reveal-transfer-icon{font-size:18px;line-height:1;flex:none}
+.reveal-transfer-toggle strong{display:block;font-size:13.5px;line-height:1.3;color:#3d2534}
+.reveal-transfer-toggle small{display:block;font-size:12px;line-height:1.35;color:#6f646e;margin-top:2px}
+.reveal-transfer-chevron{font-size:15px;color:#78445f;flex:none;transition:transform .18s}
+.reveal-transfer-wrap.is-open .reveal-transfer-chevron{transform:rotate(180deg)}
+
+.reveal-transfer-panel{padding:0 14px 14px;border-top:1px solid #f0e6ec}
+.reveal-transfer-rows{display:grid;gap:8px;padding:12px 0}
+.reveal-transfer-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;line-height:1.35}
+.reveal-transfer-row span{color:#756873;font-size:12px}
+.reveal-transfer-row strong{color:#2c222c;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.reveal-transfer-row--clabe{background:#faf4f7;border:1px solid #eadbe4;border-radius:10px;padding:9px 10px}
+.reveal-transfer-row--clabe span{display:block;font-size:11px}
+.reveal-transfer-row--clabe strong{display:block;text-align:left;font-size:14px;letter-spacing:.3px;margin-top:1px}
+.reveal-copy-btn{flex:none;background:#78445f;color:#fff;border:0;border-radius:8px;padding:7px 11px;font-size:12px;font-weight:700;cursor:pointer;transition:background .15s}
+.reveal-copy-btn:hover{background:#63354d}
+.reveal-copy-btn.is-copied{background:#1d7a42}
+.reveal-wa-pay-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:13px 12px;border-radius:12px;background:#1f9d55;color:#fff;font-size:13.5px;font-weight:700;white-space:nowrap;text-decoration:none;text-align:center;box-shadow:0 8px 20px #1f9d552b;transition:background .15s}
+.reveal-wa-pay-btn:hover{background:#188547;color:#fff}
+.reveal-transfer-hint{margin:8px 0 0;font-size:11.5px;line-height:1.4;color:#6f646e;text-align:center}
 
 .reveal-guarantee{display:flex;align-items:flex-start;gap:12px;background:#f4fbf6;border:1px solid #cde5d5;border-radius:14px;padding:13px 14px}
 .reveal-guarantee span{font-size:20px;line-height:1.2}

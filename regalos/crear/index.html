@@ -431,7 +431,15 @@
 
         <!-- RIGHT: INTEGRATED CHECKOUT CARD -->
         <aside class="reveal-checkout-col" id="reveal-checkout-section">
-          <div class="reveal-checkout-card">
+          <div class="reveal-checkout-card" id="reveal-checkout-card">
+            <div class="reveal-failed-rescue" id="reveal-failed-rescue" role="status" hidden>
+              <div class="reveal-failed-rescue-head">
+                <span aria-hidden="true">⚡</span>
+                <strong>¿No pasó tu tarjeta? Tu póster sigue guardado.</strong>
+              </div>
+              <p>A veces Mercado Pago bloquea tarjetas al abrir desde Facebook. Puedes pagar al instante por <strong>transferencia BBVA</strong> (0% rechazos) y te entregamos tu película igual en 15 min.</p>
+            </div>
+
             <div class="reveal-mini-summary">
               <img id="reveal-mini-thumb" alt="" hidden>
               <div>
@@ -489,11 +497,56 @@
               <p class="quiz-error" id="checkout-error" role="alert" hidden></p>
               <p class="reveal-status" id="checkout-status" role="status" aria-live="polite"></p>
 
-              <button type="submit" class="primary reveal-pay-btn" id="reveal-pay-btn">
-                Desbloquear mi película · $500 MXN →
-              </button>
+              <div class="reveal-pay-methods" id="reveal-pay-methods">
+                <div class="reveal-card-pay-block">
+                  <button type="submit" class="primary reveal-pay-btn" id="reveal-pay-btn">
+                    Desbloquear mi película · $500 MXN →
+                  </button>
 
-              <p class="reveal-pay-meta">Pago único · Sin suscripción · Pago seguro con Mercado Pago</p>
+                  <p class="reveal-pay-meta">Pago único · Sin suscripción · Tarjeta, OXXO o saldo con Mercado Pago</p>
+                </div>
+
+                <div class="reveal-transfer-wrap" id="reveal-transfer-wrap">
+                <button type="button" class="reveal-transfer-toggle" id="reveal-transfer-toggle" aria-expanded="false" aria-controls="reveal-transfer-panel">
+                  <span class="reveal-transfer-toggle-main">
+                    <span class="reveal-transfer-icon" aria-hidden="true">🏦</span>
+                    <span>
+                      <strong>¿Prefieres transferencia SPEI o depósito en OXXO?</strong>
+                      <small>Sin cuenta ni registros · Confirmamos al instante por WhatsApp</small>
+                    </span>
+                  </span>
+                  <span class="reveal-transfer-chevron" aria-hidden="true">▾</span>
+                </button>
+
+                <div class="reveal-transfer-panel" id="reveal-transfer-panel" hidden>
+                  <div class="reveal-transfer-rows">
+                    <div class="reveal-transfer-row">
+                      <span>Banco</span>
+                      <strong>BBVA · Alan Gael Romero Robles</strong>
+                    </div>
+                    <div class="reveal-transfer-row reveal-transfer-row--clabe">
+                      <div>
+                        <span>CLABE interbancaria</span>
+                        <strong id="reveal-transfer-clabe">012958015779191870</strong>
+                      </div>
+                      <button type="button" class="reveal-copy-btn" id="reveal-copy-clabe" data-copy="012958015779191870">Copiar CLABE</button>
+                    </div>
+                    <div class="reveal-transfer-row">
+                      <span>No. de cuenta</span>
+                      <strong>157 791 9187</strong>
+                    </div>
+                    <div class="reveal-transfer-row">
+                      <span>Monto exacto</span>
+                      <strong id="reveal-transfer-amount">$500 MXN (2 minutos)</strong>
+                    </div>
+                  </div>
+                  <a class="reveal-wa-pay-btn" id="reveal-wa-pay-btn" href="https://wa.me/524571033015" target="_blank" rel="noopener noreferrer">
+                    Enviar comprobante por WhatsApp →
+                  </a>
+                  <p class="reveal-transfer-hint">En cuanto mandes la captura por WhatsApp arrancamos tu película de inmediato.</p>
+                </div>
+              </div>
+              </div>
 
               <div class="reveal-guarantee">
                 <span aria-hidden="true">🛡️</span>
@@ -544,6 +597,7 @@
     <a href="/regalos/">Volver al inicio</a>
   </footer>
 
+  <script src="https://www.mercadopago.com/v2/security.js" view="checkout" async></script>
   <script type="module" src="/assets/gift-quiz.js"></script>
 </body>
 </html>

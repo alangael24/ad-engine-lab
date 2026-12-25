@@ -5,9 +5,23 @@ export async function guestRequest(path,{token,body,method='GET',file}={}){
  const r=await fetch(path,{method,headers,body:file|| (body?JSON.stringify(body):undefined)}),b=await r.json();if(!r.ok)throw Error(b.error||'No pudimos guardar tu historia. Inténtalo de nuevo.');return b;
 }
 export async function guestAvailable(){try{return Boolean((await guestRequest('/api/gift-guest?config=1')).enabled);}catch{return false;}}
-export function storedGuest(){try{return JSON.parse(sessionStorage.getItem(KEY));}catch{return null;}}
-export function storeGuestSession(draft){if(draft?.id&&draft?.token)sessionStorage.setItem(KEY,JSON.stringify(draft));}
-const save=p=>sessionStorage.setItem(KEY,JSON.stringify(p));
+export function storedGuest(){
+ try{
+  const raw=sessionStorage.getItem(KEY)||localStorage.getItem(KEY);
+  return raw?JSON.parse(raw):null;
+ }catch{return null;}
+}
+export function storeGuestSession(draft){
+ if(!draft?.id||!draft?.token)return;
+ const raw=JSON.stringify(draft);
+ try{sessionStorage.setItem(KEY,raw);}catch{}
+ try{localStorage.setItem(KEY,raw);}catch{}
+}
+const save=p=>{
+ const raw=JSON.stringify(p);
+ try{sessionStorage.setItem(KEY,raw);}catch{}
+ try{localStorage.setItem(KEY,raw);}catch{}
+};
 async function hash(file){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');}
 export async function saveGuest(fields,photos,status){
  let pending=storedGuest();

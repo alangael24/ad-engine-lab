@@ -609,10 +609,30 @@ function paintRevealCheckout() {
   for (const radio of $$('input[name="revealPlan"]')) {
     radio.checked = radio.value === selectedPlan;
   }
+  const isFailedReturn = params.get('payment') === 'failed';
   const meta = PLAN_META[selectedPlan] || PLAN_META.gift_120;
-  $('#reveal-pay-btn').textContent = meta.btn;
+  const priceNum = isPremium ? '500' : '300';
+  $('#reveal-pay-btn').textContent = isFailedReturn
+    ? `Reintentar con otra tarjeta · $${priceNum} MXN →`
+    : meta.btn;
 
   const fields = activeGuestDraft?.fields || collectFields();
+  const transferAmountEl = $('#reveal-transfer-amount');
+  const transferWaBtn = $('#reveal-wa-pay-btn');
+  const priceTxt = isPremium ? '$500 MXN (2 minutos)' : '$300 MXN (1 minuto)';
+  if (transferAmountEl) transferAmountEl.textContent = priceTxt;
+  if (transferWaBtn) {
+    const recipient = String(fields?.recipient || '').trim();
+    const draftId = activeGuestDraft?.id || '';
+    const msg = [
+      `Hola Alan! Quiero pagar por transferencia SPEI/OXXO mi película de ${priceTxt}`,
+      recipient ? `para ${recipient}` : '',
+      draftId ? `(borrador ${draftId.slice(0, 8)})` : '',
+      '— aquí te mando mi comprobante 👇',
+    ].filter(Boolean).join(' ');
+    transferWaBtn.href = `https://wa.me/524571033015?text=${encodeURIComponent(msg)}`;
+  }
+
   const needsM2 = isPremium && giftBriefMissing(fields, 'gift_120').includes('memory2');
   $('#reveal-memory2-box').hidden = !needsM2;
   if (needsM2 && !$('#reveal-memory2').value && fields.memory2) {
@@ -665,14 +685,32 @@ function showReveal(preview, fields) {
     posterCard?.classList.remove('movie-poster-card--clean');
   }
 
-  if (params.get('payment') === 'failed') {
-    showError('#checkout-error', 'El pago no se completó. Tu póster y tu historia siguen guardados; puedes intentarlo de nuevo.');
+  const isFailedReturn = params.get('payment') === 'failed';
+  const rescueBanner = $('#reveal-failed-rescue');
+  const checkoutCard = $('#reveal-checkout-card');
+  const tWrap = $('#reveal-transfer-wrap');
+  const tPanel = $('#reveal-transfer-panel');
+  const tToggle = $('#reveal-transfer-toggle');
+  if (isFailedReturn) {
+    showError('#checkout-error', '');
+    if (rescueBanner) rescueBanner.hidden = false;
+    checkoutCard?.classList.add('is-failed-rescue');
+    if (tPanel) tPanel.hidden = false;
+    tWrap?.classList.add('is-open');
+    tToggle?.setAttribute('aria-expanded', 'true');
   } else {
     showError('#checkout-error', '');
+    if (rescueBanner) rescueBanner.hidden = true;
+    checkoutCard?.classList.remove('is-failed-rescue');
   }
 
   paintRevealCheckout();
   goStep(8);
+  if (isFailedReturn) {
+    setTimeout(() => {
+      $('#reveal-checkout-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  }
 }
 
 async function pollPreviewUntilReady(draft, startedAt = Date.now()) {
@@ -1018,6 +1056,51 @@ $('#reveal-jump-cta')?.addEventListener('click', () => {
   target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
+// Transfer / OXXO WhatsApp drawer on Reveal screen
+function trackTransferIntent(action) {
+  const workingDraft = activeGuestDraft || storedGuest();
+  if (!workingDraft?.id || !workingDraft?.token || workingDraft.token === 'local-preview') return;
+  void guestRequest(`/api/gift-guest?draft=${workingDraft.id}&intent=1`, {
+    token: workingDraft.token,
+    method: 'POST',
+    body: { action, plan: selectedPlan },
+  }).catch(() => {});
+}
+const transferWrap = $('#reveal-transfer-wrap');
+const transferToggle = $('#reveal-transfer-toggle');
+const transferPanel = $('#reveal-transfer-panel');
+transferToggle?.addEventListener('click', () => {
+  const open = transferPanel.hidden;
+  transferPanel.hidden = !open;
+  transferWrap?.classList.toggle('is-open', open);
+  transferToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) trackTransferIntent('open');
+});
+const copyClabeBtn = $('#reveal-copy-clabe');
+copyClabeBtn?.addEventListener('click', async () => {
+  const clabe = copyClabeBtn.dataset.copy || '012958015779191870';
+  trackTransferIntent('copy_clabe');
+  try {
+    await navigator.clipboard.writeText(clabe);
+  } catch {
+    const tmp = document.createElement('textarea');
+    tmp.value = clabe;
+    document.body.appendChild(tmp);
+    tmp.select();
+    document.execCommand('copy');
+    tmp.remove();
+  }
+  copyClabeBtn.textContent = '¡Copiada! ✓';
+  copyClabeBtn.classList.add('is-copied');
+  setTimeout(() => {
+    copyClabeBtn.textContent = 'Copiar CLABE';
+    copyClabeBtn.classList.remove('is-copied');
+  }, 2200);
+});
+$('#reveal-wa-pay-btn')?.addEventListener('click', () => {
+  trackTransferIntent('wa_click');
+});
+
 // Plan switcher on Reveal screen
 for (const radio of $$('input[name="revealPlan"]')) {
   radio.addEventListener('change', () => {
@@ -1187,6 +1270,29 @@ async function hydrate() {
     } catch {
       /* Fall through to normal quiz start */
     }
+  }
+
+  // Localhost-only visual preview shortcut (?preview_reveal=1) so Alan can inspect Reveal + Checkout without filling the quiz
+  if (params.get('preview_reveal') === '1' && ['127.0.0.1', 'localhost'].includes(location.hostname)) {
+    activeGuestDraft = {
+      id: 'demo1234-preview-local',
+      token: 'local-preview',
+      fields: {
+        recipient: 'Alberto',
+        additionalNames: 'Marisol',
+        memory1: 'Nos conocimos hace seis años y cada momento juntos se volvió nuestra historia favorita.',
+        memory2: 'Cuando viajé a verte por primera vez y nos abrazamos en el aeropuerto.',
+      },
+    };
+    showReveal({
+      ready: true,
+      movieTitle: 'Alberto y Marisol: Mil Veces Tú',
+      tagline: 'Una historia de amor que superó la distancia',
+      openingBeat: '«Hace seis años, un mensaje cambió nuestras vidas para siempre.»',
+      synopsis: 'Una película animada 3D estilo Pixar con sus recuerdos más especiales, narración emotiva y música original.',
+      posterUrl: '/videos/regalos/pareja-ejemplo.webp',
+    }, activeGuestDraft.fields);
+    return;
   }
 
   if (para && !saved?.fields?.occasion) {

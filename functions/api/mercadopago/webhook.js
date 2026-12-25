@@ -1,5 +1,5 @@
 import { getSupabaseAdmin, json } from '../../../src/backend.js';
-import { fulfillGuestMercadoPago } from '../../../src/gift-guest.js';
+import { fulfillGuestMercadoPago, recordGiftMercadoPagoRejection } from '../../../src/gift-guest.js';
 import {
   fetchPayment,
   grantMercadoPagoPurchase,
@@ -37,14 +37,19 @@ export async function onRequestPost({ request, env, waitUntil }) {
     }
 
     const payment = await fetchPayment(env, dataId);
+    const isGiftPayment =
+      payment?.metadata?.kind === 'gift' ||
+      String(payment?.external_reference || '').startsWith('gift_');
     if (!payment || payment.status !== 'approved') {
+      if (payment && isGiftPayment && (payment.status === 'rejected' || payment.status === 'cancelled')) {
+        const supabase = getSupabaseAdmin(env);
+        const rej = await recordGiftMercadoPagoRejection(supabase, payment);
+        return json({ received: true, status: payment.status, applied: false, rejection: rej });
+      }
       return json({ received: true, status: payment?.status || 'unknown', applied: false });
     }
 
     const supabase = getSupabaseAdmin(env);
-    const isGiftPayment =
-      payment?.metadata?.kind === 'gift' ||
-      String(payment?.external_reference || '').startsWith('gift_');
     const result = isGiftPayment
       ? await fulfillGuestMercadoPago(supabase, env, payment, { waitUntil })
       : await grantMercadoPagoPurchase(supabase, env, payment, { waitUntil });

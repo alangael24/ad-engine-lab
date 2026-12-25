@@ -152,12 +152,38 @@ export async function createSaasPreference(env, opts, { fetchImpl = fetch } = {}
   return { id: pref.id, url };
 }
 
+function normalizeMxPhone10(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (digits.length === 13 && digits.startsWith('521')) return digits.slice(3);
+  if (digits.length === 12 && digits.startsWith('52')) return digits.slice(2);
+  if (digits.length === 10) return digits;
+  return '';
+}
+
+function splitPayerName(raw) {
+  const clean = String(raw || '')
+    .replace(/[^\p{L}\s'-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return {};
+  const parts = clean.split(' ').filter(Boolean);
+  if (parts.length === 1) return { name: parts[0].slice(0, 50) };
+  return {
+    name: parts[0].slice(0, 50),
+    surname: parts.slice(1).join(' ').slice(0, 60),
+  };
+}
+
 export function buildGiftPreferenceBody({
   checkoutId,
   draftId,
+  draftToken = '',
   accessToken,
   plan,
   email = '',
+  payerName = '',
+  payerPhone = '',
+  recipientName = '',
   appUrl,
   fbp = '',
   fbc = '',
@@ -167,20 +193,36 @@ export function buildGiftPreferenceBody({
 }) {
   const base = String(appUrl || 'https://creativerushai.com').replace(/\/$/, '');
   const cleanEmail = email ? normalizeEmail(email) : '';
+  const cleanPhone10 = normalizeMxPhone10(payerPhone);
+  const nameParts = splitPayerName(payerName);
+  const cleanRecipient = String(recipientName || '').trim().slice(0, 40);
+  const payer = {
+    ...(cleanEmail ? { email: cleanEmail } : {}),
+    ...nameParts,
+    ...(cleanPhone10 ? { phone: { area_code: '52', number: cleanPhone10 } } : {}),
+  };
+  const durationLabel = plan.code === 'gift_120' ? '2 minutos' : '1 minuto';
+  const itemDescription = cleanRecipient
+    ? `Película animada personalizada 3D estilo cine (${durationLabel}) para ${cleanRecipient}. Entrega digital.`
+    : `Película animada personalizada 3D estilo cine (${durationLabel}). Entrega digital.`;
   const portalUrl = `${base}/regalos/pedido/?mp_checkout=${encodeURIComponent(checkoutId)}#gift=${encodeURIComponent(accessToken)}`;
   const pendingUrl = `${base}/regalos/pedido/?mp_checkout=${encodeURIComponent(checkoutId)}&status=pending#gift=${encodeURIComponent(accessToken)}`;
-  const failureUrl = `${base}/regalos/crear/?draft=${encodeURIComponent(draftId)}&payment=failed`;
+  const cleanDraftToken = /^[a-f0-9]{64}$/i.test(String(draftToken || '').trim()) ? String(draftToken).trim().toLowerCase() : '';
+  const failureUrl = `${base}/regalos/crear/?draft=${encodeURIComponent(draftId)}&payment=failed${cleanDraftToken ? `#resume=${encodeURIComponent(cleanDraftToken)}` : ''}`;
   return {
     items: [
       {
         id: plan.code,
         title: plan.name,
+        description: itemDescription,
+        category_id: 'services',
+        picture_url: `${base}/videos/regalos/pareja-ejemplo.webp`,
         quantity: 1,
         currency_id: 'MXN',
         unit_price: Number(plan.amount),
       },
     ],
-    ...(cleanEmail ? { payer: { email: cleanEmail } } : {}),
+    ...(Object.keys(payer).length ? { payer } : {}),
     external_reference: `gift_${checkoutId}`,
     metadata: {
       kind: 'gift',
@@ -188,6 +230,7 @@ export function buildGiftPreferenceBody({
       draft_id: String(draftId),
       plan: plan.code,
       user_email: cleanEmail,
+      ...(cleanPhone10 ? { payer_phone: cleanPhone10 } : {}),
       ...(fbp ? { fbp: String(fbp).slice(0, 120) } : {}),
       ...(fbc ? { fbc: String(fbc).slice(0, 180) } : {}),
       ...(clientIp ? { client_ip: String(clientIp).slice(0, 64) } : {}),

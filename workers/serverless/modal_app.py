@@ -554,7 +554,10 @@ class Ideogram46Worker:
     max_containers=10,
     retries=0,
     timeout=1800,         # Up to 30 min for full zero-click autopilot gift movies (Phase 1 + Phase 2)
-    secrets=[modal.Secret.from_name("creativerush-worker-secrets")],
+    secrets=[
+        modal.Secret.from_name("creativerush-worker-secrets"),
+        modal.Secret.from_name("creativerush-supabase-secrets"),
+    ],
 )
 class AdPipelineWorker:
     """Serverless CPU orchestrator + FFmpeg assembler ($0.00/hr idle, replaces $25/mo Render server)."""

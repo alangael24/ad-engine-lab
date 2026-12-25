@@ -24,28 +24,47 @@ export async function dispatchGiftModalAction(env, action, payload, options = {}
   return dispatchModalOrchestrator(env, forwarded, options);
 }
 
-export function maybeAutoDispatchGiftPreview(context, order, { dispatchImpl = dispatchGiftModalAction } = {}) {
+export function maybeAutoDispatchGiftPreview(context, order, { dispatchImpl = dispatchGiftModalAction, db = null } = {}) {
   if (!shouldAutoDispatchGiftPreview(context?.env, order)) {
     return { scheduled: false };
   }
   const autopilotOff = String(context?.env?.GIFT_AUTOPILOT_DISABLED || '').trim().toLowerCase() === 'true';
   const action = autopilotOff ? 'gift_prepare_preview' : 'gift_autopilot';
-  const job = dispatchImpl(context.env, action, {
-    orderId: order.id,
-    userId: order.user_id,
-    trigger: 'auto_intake',
-    imageProvider: 'nano_banana',
-    voiceId: 'latam_cine_mx',
-    voiceSpeed: 1.0,
-    subtitlesEnabled: true,
-  }).catch((err) => {
+  const agyFirst = String(context?.env?.GIFT_AGY_FIRST_ENABLED || '').trim().toLowerCase() === 'true';
+  const leadMs = Math.max(0, Math.min(25000, Number(context?.env?.GIFT_AGY_LEAD_MS || 15000) || 15000));
+
+  const runDispatch = async () => {
+    if (agyFirst && leadMs > 0 && db) {
+      await new Promise((resolve) => setTimeout(resolve, leadMs));
+      try {
+        const pipe = await readGiftPipeline(db, order.id);
+        const st = String(pipe?.stage || '').trim();
+        if (['agy_generating', 'agy_ready', 'preparing_storyboard', 'generating_stills', 'rendering_clips', 'assembling_movie', 'delivered'].includes(st)) {
+          return { dispatched: false, handledBy: 'agy_watcher', stage: st };
+        }
+      } catch (err) {
+        console.error('[gift-pipeline] agy check failed, falling back to Modal:', err?.message || err);
+      }
+    }
+    return dispatchImpl(context.env, action, {
+      orderId: order.id,
+      userId: order.user_id,
+      trigger: agyFirst ? 'auto_intake_fallback' : 'auto_intake',
+      imageProvider: 'nano_banana',
+      voiceId: 'latam_cine_mx',
+      voiceSpeed: 1.0,
+      subtitlesEnabled: true,
+    });
+  };
+
+  const job = runDispatch().catch((err) => {
     console.error('[gift-pipeline] auto dispatch failed:', err?.message || err);
     return { dispatched: false, error: err?.message || String(err) };
   });
   if (typeof context?.waitUntil === 'function') {
     context.waitUntil(job);
   }
-  return { scheduled: true, action, promise: job };
+  return { scheduled: true, action, agyFirst, promise: job };
 }
 
 export async function readGiftPipeline(db, orderId) {

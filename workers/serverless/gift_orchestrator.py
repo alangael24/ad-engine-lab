@@ -646,29 +646,83 @@ def _synthesize_beats(
     return results
 
 
+def _split_subtitle_phrases(text: str, *, max_chars: int = 48) -> list[str]:
+    """Split a narration sentence into balanced, readable cinema subtitle chunks."""
+    clean = re.sub(r"\s+", " ", _strip_emojis(str(text or ""))).strip()
+    if not clean:
+        return []
+    if len(clean) <= max_chars:
+        return [clean]
+
+    # 1. Split first on strong/natural clause punctuation while keeping punctuation attached
+    raw_clauses = [c.strip() for c in re.split(r"(?<=[.!?;:,—])\s+", clean) if c.strip()]
+
+    # 2. Merge very short adjacent clauses (< 14 chars) so we never flash 1-2 word orphans
+    merged: list[str] = []
+    for cl in raw_clauses:
+        if merged and len(merged[-1]) + 1 + len(cl) <= max_chars:
+            merged[-1] = f"{merged[-1]} {cl}"
+        elif merged and len(cl) < 14 and len(merged[-1]) + 1 + len(cl) <= int(max_chars * 1.18):
+            merged[-1] = f"{merged[-1]} {cl}"
+        else:
+            merged.append(cl)
+
+    # 3. Balance-split any clause still longer than max_chars into evenly sized word chunks
+    chunks: list[str] = []
+    for cl in merged:
+        if len(cl) <= max_chars:
+            chunks.append(cl)
+            continue
+        words = cl.split()
+        n_parts = max(2, math.ceil(len(cl) / max(18, max_chars - 4)))
+        target_len = len(cl) / n_parts
+        cur: list[str] = []
+        parts_made = 0
+        for wi, w in enumerate(words):
+            cand = " ".join(cur + [w])
+            remaining_words = len(words) - wi - 1
+            if cur and parts_made < n_parts - 1 and (len(cand) > max_chars or (len(cand) >= target_len and remaining_words >= 2)):
+                chunks.append(" ".join(cur))
+                cur = [w]
+                parts_made += 1
+            else:
+                cur.append(w)
+        if cur:
+            # Avoid tiny 1-word trailing chunk by rebalancing with previous chunk if reasonable
+            if len(cur) == 1 and chunks and len(chunks[-1]) + 1 + len(cur[0]) <= int(max_chars * 1.15):
+                chunks[-1] = f"{chunks[-1]} {cur[0]}"
+            else:
+                chunks.append(" ".join(cur))
+    return chunks or [clean]
+
+
 def _build_gift_ass_subtitles(
     scenes: list[dict[str, Any]],
     slots: list[dict[str, float]],
     *,
     width: int,
     height: int,
+    font_name: str = "Montserrat",
 ) -> str:
-    """Build clean warm cinematic subtitles for gift movies (optional, toggleable in Checkpoint 1)."""
-    font_size = 42 if width >= height else 50
-    margin_v = 48 if width >= height else 160
+    """Build clean, cinema-grade ASS subtitles (WrapStyle 0, balanced phrases, voice-synced)."""
+    is_landscape = width >= height
+    font_size = 36 if is_landscape else 38
+    margin_h = 96 if is_landscape else 64
+    margin_v = 44 if is_landscape else 148
+    max_chunk_chars = 58 if is_landscape else 36
     header = (
         "[Script Info]\n"
         "ScriptType: v4.00+\n"
         f"PlayResX: {width}\n"
         f"PlayResY: {height}\n"
-        "WrapStyle: 2\n"
+        "WrapStyle: 0\n"
         "ScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Gift,DejaVu Sans,{font_size},&H00FFFFFF,&H00FFFFFF,&H00181214,&H88000000,"
-        f"1,0,0,0,100,100,0,0,1,2.6,1.2,2,64,64,{margin_v},1\n\n"
+        f"Style: Gift,{font_name},{font_size},&H00FFFFFF,&H00FFFFFF,&H00141010,&H78000000,"
+        f"-1,0,0,0,100,100,0,0,1,2.6,1.4,2,{margin_h},{margin_h},{margin_v},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -677,10 +731,29 @@ def _build_gift_ass_subtitles(
         txt = _strip_emojis(str(sc.get("narrationText") or "")).replace("\n", " ").strip()
         if not txt:
             continue
-        start_t = fmt_ass_time(sl["start"] + 0.05)
-        end_t = fmt_ass_time(max(sl["start"] + 0.4, sl["end"] - 0.05))
-        safe = txt.replace("{", "(").replace("}", ")")
-        lines.append(f"Dialogue: 0,{start_t},{end_t},Gift,,0,0,0,,{safe}\n")
+        chunks = _split_subtitle_phrases(txt, max_chars=max_chunk_chars)
+        scene_start = float(sl["start"])
+        scene_end = float(sl["end"])
+        slot_s = max(0.5, scene_end - scene_start)
+        atempo = max(0.5, float(sl.get("voiceAtempo") or 1.0))
+        voice_s = float(sl.get("voiceSeconds") or 0.0) / atempo if sl.get("voiceSeconds") else slot_s
+        # Sync subtitles to the actual spoken narration window (with tiny 0.14s visual tail, never bleeding past scene_end)
+        speak_start = scene_start + 0.04
+        speak_end = min(scene_end - 0.06, max(speak_start + 0.5, scene_start + voice_s + 0.14))
+        speak_span = max(0.45, speak_end - speak_start)
+
+        weights = [max(6, len(c) + (4 if c.endswith((",", ".", "!", "?", ";", ":")) else 0)) for c in chunks]
+        total_w = float(sum(weights))
+        cursor = speak_start
+        for ci, chunk in enumerate(chunks):
+            seg_t = speak_span * (weights[ci] / total_w)
+            c_start = cursor
+            c_end = speak_end if ci == len(chunks) - 1 else max(c_start + 0.35, min(speak_end, cursor + seg_t - 0.02))
+            safe = chunk.replace("\\", "").replace("{", "(").replace("}", ")")
+            lines.append(
+                f"Dialogue: 0,{fmt_ass_time(c_start)},{fmt_ass_time(c_end)},Gift,,0,0,0,,{{\\fad(110,90)}}{safe}\n"
+            )
+            cursor += seg_t
     return "".join(lines)
 
 
@@ -796,11 +869,33 @@ def assemble_gift_movie_mp4(
 
     total_dur = min(float(target_seconds) - 0.05, _probe_duration(merged_v))
     bgm_path = _resolve_gift_bgm_path(bgm_file) if bgm_file else None
+    fonts_dir = Path(__file__).resolve().parent / "assets" / "fonts"
+    use_montserrat = fonts_dir.exists() and (fonts_dir / "Montserrat-Bold.ttf").exists()
     ass_path: Path | None = None
     if subtitles_enabled:
+        # Measure exact cumulative audio timestamps from rendered WAV segments (zero timeline drift)
+        actual_slots: list[dict[str, float]] = []
+        a_cursor = 0.0
+        for sl, a_seg in zip(slots, seg_audio_paths):
+            seg_dur = _probe_duration(a_seg) or float(sl["slotSeconds"])
+            actual_slots.append(
+                {
+                    **sl,
+                    "start": round(a_cursor, 3),
+                    "end": round(a_cursor + seg_dur, 3),
+                    "slotSeconds": round(seg_dur, 3),
+                }
+            )
+            a_cursor += seg_dur
         ass_path = work_dir / "gift_subs.ass"
         ass_path.write_text(
-            _build_gift_ass_subtitles(scenes, slots, width=width, height=height),
+            _build_gift_ass_subtitles(
+                scenes,
+                actual_slots,
+                width=width,
+                height=height,
+                font_name="Montserrat" if use_montserrat else "DejaVu Sans",
+            ),
             encoding="utf-8",
         )
 
@@ -810,7 +905,11 @@ def assemble_gift_movie_mp4(
         v_chain = f"fade=t=in:st=0:d=0.45,fade=t=out:st={max(0.5, total_dur - 0.8):.3f}:d=0.75"
         if ass_path is not None:
             escaped_ass = str(ass_path).replace("\\", "/").replace(":", "\\:")
-            v_chain = f"{v_chain},subtitles='{escaped_ass}'"
+            if use_montserrat:
+                escaped_fonts = str(fonts_dir).replace("\\", "/").replace(":", "\\:")
+                v_chain = f"{v_chain},ass='{escaped_ass}':fontsdir='{escaped_fonts}'"
+            else:
+                v_chain = f"{v_chain},ass='{escaped_ass}'"
         filter_parts.append(f"[0:v]{v_chain}[vout]")
 
         if bgm_path and bgm_path.exists() and bgm_volume > 0.005:
@@ -1664,8 +1763,22 @@ def run_gift_autopilot(
 
     # 1. Phase 1: script + cast 3D + 12/24 keyframes + narration WAVs
     existing_pipe = dict(((ctx["project"].get("data") or {}).get("giftPipeline")) or {})
-    if existing_pipe.get("stage") in ("preparing_storyboard", "generating_stills", "rendering_clips", "assembling_movie"):
-        return {"ok": True, "orderId": order_id, "stage": existing_pipe.get("stage"), "alreadyRunning": True}
+    active_stage = existing_pipe.get("stage")
+    if active_stage in ("preparing_storyboard", "generating_stills", "rendering_clips", "assembling_movie"):
+        # Only treat as already running if updated within the last 25 minutes; otherwise recover from crashed container
+        stale_seconds = 1500
+        is_recent = False
+        raw_updated = str(existing_pipe.get("updatedAt") or existing_pipe.get("startedAt") or "").strip()
+        if raw_updated:
+            try:
+                from datetime import datetime, timezone as _tz
+                dt_up = datetime.fromisoformat(raw_updated.replace("Z", "+00:00"))
+                is_recent = (datetime.now(_tz.utc) - dt_up).total_seconds() < stale_seconds
+            except Exception:
+                is_recent = False
+        if is_recent:
+            return {"ok": True, "orderId": order_id, "stage": active_stage, "alreadyRunning": True}
+        print(f"[gift-autopilot] Recovering stale stage '{active_stage}' (updatedAt={raw_updated}) for {order_id}", flush=True)
     if not existing_pipe.get("scenes"):
         run_gift_prepare_preview(
             payload,
